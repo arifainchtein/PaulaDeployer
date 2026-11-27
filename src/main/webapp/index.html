@@ -187,6 +187,111 @@
   </div>
 </div>
 
+<!-- Test Soil Sensor (2026-11-27, SoilTestProcessingHandler): a 7-in-1 RS485 soil probe through a Clipsall
+     RS485 board (HardwareDesign/ClipsallJunctionBoxWaterTrough_RS485, "Rosie RS485 Adapter") on Paula's own
+     terminals. Paula.ino v17's ReadSoil: TX = pin 18, RX = pin 33, DE = SCL on the I2C terminal (borrowed
+     from I2C for the half second of each read). Terminal names are the board's silkscreen. Each good
+     reading can be kept, with phone photos and a note, as a "visit" for a plant (SoilVisits, /soiltests/).
+     Leaving the screen sends StopSoil. -->
+<div id="soil-screen" class="pd-screen" style="display:none;">
+  <div class="pd-terminal-title">Test Soil Sensor <span class="pd-sniffer-status">RS485 7-in-1 probe on Paula</span></div>
+  <div class="pd-clipsal-steps">
+    <div class="pd-clipsal-step">
+      <div class="pd-clipsal-step-title"><span class="pd-clipsal-num">1</span>Before the first test (once per board)</div>
+      <ul>
+        <li>Clipsall RS485 board: <strong>bridge R2</strong> (the 10k between the MAX485E's RO and J2 RX) with a solder blob or 0&Omega;, and keep R3 (20k). Without it, Paula's level shifter holds RX at ~2.4&nbsp;V and nothing is received.</li>
+        <li>Check: with power on, A to GND and B to V50, J2 <strong>RX</strong> should read <strong>under 0.5&nbsp;V</strong>.</li>
+        <li>R1 (10k DE pull-down) can stay. If sending is flaky (echo=0 below), remove R1.</li>
+      </ul>
+    </div>
+    <div class="pd-clipsal-step">
+      <div class="pd-clipsal-step-title"><span class="pd-clipsal-num">2</span>Jumpers</div>
+      <ul>
+        <li>Paula: both sensor jumpers (pin 18 and pin 33) on <strong>DIGITAL</strong>.</li>
+        <li>Clipsall: <strong>J6</strong> "Termination Resistance" jumper <strong>ON</strong> (the probe is the only device, at the end of the cable). Off if you add a second probe further along.</li>
+      </ul>
+    </div>
+    <div class="pd-clipsal-step">
+      <div class="pd-clipsal-step-title"><span class="pd-clipsal-num">3</span>Paula to the Clipsall board</div>
+      <table class="table table-sm pd-clipsal-table">
+        <thead><tr><th>Paula</th><th>Clipsall terminal</th></tr></thead>
+        <tbody>
+          <tr><td>V50</td><td>J5 <strong>V50</strong></td></tr>
+          <tr><td>GND</td><td>J5 <strong>GND</strong></td></tr>
+          <tr><td>pin 18</td><td>J2 <strong>TX</strong> (the left screw, "TX DE RX")</td></tr>
+          <tr><td>I2C terminal <strong>SCL</strong></td><td>J2 <strong>DE</strong> (the middle screw)</td></tr>
+          <tr><td>pin 33</td><td>J2 <strong>RX</strong> (the right screw)</td></tr>
+          <tr><td class="text-muted">SDA</td><td>Not used. Only SCL goes to DE. The OLED/RTC can stay on the I2C terminal; they pause for each read.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pd-clipsal-step">
+      <div class="pd-clipsal-step-title"><span class="pd-clipsal-num">4</span>Soil probe to the Clipsall board</div>
+      <table class="table table-sm pd-clipsal-table">
+        <thead><tr><th>Probe wire (usual colours)</th><th>Clipsall terminal</th></tr></thead>
+        <tbody>
+          <tr><td>Brown (+, 3.3&ndash;24 V)</td><td>J3 <strong>V50</strong></td></tr>
+          <tr><td>Black (&minus;)</td><td>J3 <strong>GND</strong></td></tr>
+          <tr><td>Yellow (A / 485+)</td><td>J4 <strong>A</strong></td></tr>
+          <tr><td>Blue (B / 485&minus;)</td><td>J4 <strong>B</strong></td></tr>
+        </tbody>
+      </table>
+      <div class="pd-soil-note">Check the label on the probe's cable: some makers use other colours. A and B swapped does no harm, it just gets echo but no reply. Swap them and read again.</div>
+    </div>
+    <div class="pd-clipsal-step">
+      <div class="pd-clipsal-step-title"><span class="pd-clipsal-num">5</span>In the soil</div>
+      <ul>
+        <li>Push the probe in fully, at root depth, firm the soil around the pins. No air gaps.</li>
+        <li>pH needs <strong>5+ minutes</strong> after power-up to settle. Read a few times and keep the last.</li>
+        <li>N/P/K are estimated from EC by the probe, and every value depends on moisture, so compare readings at similar moisture.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="input-group mb-2">
+    <span class="input-group-text">Probe address</span>
+    <input type="number" id="soil-address" class="form-control" value="2" min="1" max="247">
+  </div>
+  <button id="soil-read-btn" type="button" class="btn btn-warning w-100 pd-clipsal-read-btn">Read Soil</button>
+  <div class="pd-soil-tiles">
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">Moisture</div><div id="soil-moist" class="pd-clipsal-tile-value">&ndash;</div></div>
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">Soil temp</div><div id="soil-temp" class="pd-clipsal-tile-value">&ndash;</div></div>
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">pH</div><div id="soil-ph" class="pd-clipsal-tile-value">&ndash;</div></div>
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">EC uS/cm</div><div id="soil-ec" class="pd-clipsal-tile-value">&ndash;</div></div>
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">N mg/kg</div><div id="soil-n" class="pd-clipsal-tile-value">&ndash;</div></div>
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">P mg/kg</div><div id="soil-p" class="pd-clipsal-tile-value">&ndash;</div></div>
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">K mg/kg</div><div id="soil-k" class="pd-clipsal-tile-value">&ndash;</div></div>
+    <div class="pd-clipsal-tile"><div class="pd-clipsal-tile-label">Salt</div><div id="soil-salt" class="pd-clipsal-tile-value">&ndash;</div></div>
+  </div>
+  <div id="soil-diag" class="pd-clipsalvm-detail"></div>
+  <div id="soil-hint" class="pd-clipsal-hint"></div>
+
+  <div class="pd-clipsal-step pd-soil-visit">
+    <div class="pd-clipsal-step-title"><span class="pd-clipsal-num">6</span>Keep it as a visit</div>
+    <label class="form-label mb-1" for="soil-plant">Plant</label>
+    <input type="text" id="soil-plant" class="form-control mb-2" list="soil-plant-list" placeholder="e.g. Meyer lemon by the shed" maxlength="60">
+    <datalist id="soil-plant-list"></datalist>
+    <div id="soil-readings-kept" class="pd-soil-note">No readings kept yet. Every good reading is kept for this visit.</div>
+    <label class="form-label mb-1 mt-2" for="soil-photo-input">Photos</label>
+    <input type="file" id="soil-photo-input" class="form-control mb-2" accept="image/*" capture="environment" multiple>
+    <div id="soil-photo-previews" class="pd-soil-previews"></div>
+    <label class="form-label mb-1" for="soil-note">What you see</label>
+    <textarea id="soil-note" class="form-control mb-2" rows="3" placeholder="e.g. yellow leaves with green veins on new growth, some leaf drop, fruit small"></textarea>
+    <button id="soil-save-btn" type="button" class="btn btn-success w-100">Save Visit</button>
+    <div id="soil-save-status" class="pd-soil-note"></div>
+    <label class="form-label mb-1 mt-3" for="soil-receiver">Send to (the Teleonome's Field Packet Receiver)</label>
+    <input type="text" id="soil-receiver" class="form-control mb-2" value="http://annabelle.local:8095/fieldpacket">
+    <button id="soil-send-btn" type="button" class="btn btn-primary w-100" disabled>Send to Annabelle</button>
+    <div id="soil-send-status" class="pd-soil-note"></div>
+    <div class="pd-soil-note"><a href="soiltests/" target="_blank">All visits</a> &middot; <a href="#" id="soil-usb-link">Device on USB instead (Paula2)</a></div>
+  </div>
+
+  <pre id="soil-output" class="pd-terminal pd-clipsal-log"></pre>
+  <div class="pd-terminal-buttons">
+    <button id="soil-copy-btn" type="button" class="btn btn-success pd-copy-terminal-btn">Copy</button>
+    <button id="soil-return-btn" type="button" class="btn btn-secondary pd-return-btn">Return</button>
+  </div>
+</div>
+
 <!-- Clipsal 2US (2026-11-07, ClipsalUartProcessingHandler action=read2us): a
      ClipsallJunctionBoxWaterTrough_2US board - two DYP-A02 UART ultrasonics, left Grove (J1) on J2 "18",
      right Grove (J7) on J2 "33". Paula.ino's ReadClipsal2US reads both. Leaving sends StopClipsal. -->
@@ -558,7 +663,7 @@
 <script src="assets/js/jquery.min.js"></script>
 <script src="assets/bootstrap/js/bootstrap.min.js"></script>
 <script src="assets/leaflet/leaflet.js"></script>
-<script src="js/app.js?v=0.9.9"></script>
+<script src="js/app.js?v=0.9.16"></script>
 <script src="js/signalmap.js?v=0.9.11"></script>
 </body>
 </html>

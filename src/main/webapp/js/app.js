@@ -652,11 +652,75 @@ $(function(){
 		});
 	});
 
-	// "Test Soil Sensor" - one-shot ReadSoilSensor#<address>, like Test Tank Pressure. The address
-	// is validated here as well as on the device so a typo doesn't cost a serial round trip.
+	// "Test Soil Sensor" (2026-11-27) - see SoilTestProcessingHandler. Wiring steps for the Clipsall RS485
+	// board on Paula's terminals, one ReadSoil per Read Soil press, and the visit (plant, the good readings,
+	// phone photos, a note) saved on the Pi. Return sends StopSoil so 18/33 go back to the flow sensors.
+	// The old one-shot modal (ReadSoilSensor#<address> to a device on USB, Paula2) is kept behind the
+	// screen's "Device on USB instead" link.
 	$('#test-soil-btn').on('click', function(){
+		$('#main-screen').hide();
+		$('#soil-screen').show();
+		$('#soil-output').text('');
+		$('#soil-hint, #soil-diag, #soil-save-status').text('');
+		$('.pd-soil-tiles .pd-clipsal-tile-value').removeClass('pd-clipsal-bad').html('&ndash;');
+		$('#soil-read-btn').prop('disabled', false).text('Read Soil');
+		resetSoilVisit();
+		loadSoilPlants();
+		window.scrollTo(0, 0);
+	});
+	$('#soil-usb-link').on('click', function(e){
+		e.preventDefault();
 		$('#soil-test-body').empty();
 		bootstrap.Modal.getOrCreateInstance(document.getElementById('soil-test-modal')).show();
+	});
+	$('#soil-read-btn').on('click', function(){
+		var btn = $(this);
+		var address = parseInt($('#soil-address').val(), 10);
+		if(isNaN(address) || address < 1 || address > 247){
+			$('#soil-hint').text('Probe address must be a number from 1 to 247.');
+			return;
+		}
+		btn.prop('disabled', true).text('Reading...');
+		$.ajax({
+			url: "PaulaDeployerServlet",
+			type: "POST",
+			data: {formName: "SoilTest", action: "read", address: address},
+			dataType: "json",
+			success: function(result){
+				btn.prop('disabled', false).text('Read Soil');
+				var time = new Date().toLocaleTimeString();
+				if(result[STATUS_KEY] != STATUS_SUCCESS){
+					$('#soil-hint').text(result[DATA_KEY]);
+					appendLogLine('#soil-output', time + '  ' + result[DATA_KEY]);
+					return;
+				}
+				showSoilReading(JSON.parse(result[DATA_KEY]), time);
+			},
+			error: function(){
+				btn.prop('disabled', false).text('Read Soil');
+				$('#soil-hint').text('Request failed - is Paula plugged in?');
+			}
+		});
+	});
+	$('#soil-photo-input').on('change', function(){
+		var files = this.files;
+		for(var i = 0; i < files.length; i++) addSoilPhoto(files[i]);
+		this.value = '';  // the same photo can be picked again, and the next pick adds to these
+	});
+	$('#soil-save-btn').on('click', saveSoilVisit);
+	$('#soil-send-btn').on('click', function(){ sendSoilVisit(soilVisit.savedId); });
+	$('#soil-receiver').on('change', function(){
+		try{ localStorage.setItem('pdSoilReceiver', $.trim($(this).val())); }catch(e){}
+	});
+	$('#soil-copy-btn').on('click', function(){
+		copyTextToClipboard($('#soil-output').text(), $(this));
+	});
+	$('#soil-return-btn').on('click', function(){
+		if(soilVisit.readings.length + soilVisit.photos.length > 0 && !soilVisit.savedId
+				&& !window.confirm('This visit is not saved. Leave anyway?')) return;
+		$.ajax({url: "PaulaDeployerServlet", type: "POST", data: {formName: "SoilTest", action: "stop"}, dataType: "json"});
+		$('#soil-screen').hide();
+		$('#main-screen').show();
 	});
 	$('#soil-test-run-btn').on('click', function(){
 		var address = parseInt($('#soil-test-address').val(), 10);
@@ -1705,4 +1769,168 @@ function appendClipsalLog(line){
 	var out = $('#clipsal-output');
 	out.text(out.text() + (out.text() ? '\n' : '') + line);
 	out.scrollTop(out[0].scrollHeight);
+}
+
+// ---------------------------------------------------------------- Test Soil Sensor (2026-11-27)
+
+// The visit being put together: the good readings (each {time, values..., raw}), the photos (JPEG data
+// URLs, already shrunk) and, once saved, its id on the Pi.
+var soilVisit = {readings: [], photos: [], savedId: null};
+var SOIL_TILES = ['moist', 'temp', 'ph', 'ec', 'n', 'p', 'k', 'salt'];
+var SOIL_DECIMALS = {moist: 1, temp: 1, ph: 1, ec: 0, n: 0, p: 0, k: 0, salt: 0};
+var SOIL_UNITS = {moist: '%', temp: ' °C'};
+
+function resetSoilVisit(){
+	soilVisit = {readings: [], photos: [], savedId: null};
+	$('#soil-send-btn').prop('disabled', true).text('Send to Annabelle');
+	$('#soil-send-status').text('');
+	try{ var r = localStorage.getItem('pdSoilReceiver'); if(r) $('#soil-receiver').val(r); }catch(e){}
+	$('#soil-photo-previews').empty();
+	$('#soil-note').val('');
+	$('#soil-save-btn').prop('disabled', false).text('Save Visit');
+	showSoilKept();
+}
+
+function loadSoilPlants(){
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", data: {formName: "SoilTest", action: "plants"}, dataType: "json",
+		success: function(result){
+			if(result[STATUS_KEY] != STATUS_SUCCESS) return;
+			var list = $('#soil-plant-list').empty();
+			JSON.parse(result[DATA_KEY]).forEach(function(name){ list.append($('<option>').attr('value', name)); });
+		}});
+}
+
+function showSoilKept(){
+	var n = soilVisit.readings.length, p = soilVisit.photos.length;
+	if(soilVisit.savedId){
+		$('#soil-readings-kept').html('Saved as <a target="_blank" href="soiltests/' + encodeURIComponent(soilVisit.savedId) + '/">'
+			+ escapeHtml(soilVisit.savedId) + '</a>. Anything added now goes into a new visit.');
+		return;
+	}
+	$('#soil-readings-kept').text(n == 0 ? 'No readings kept yet. Every good reading is kept for this visit.'
+		: n + ' reading' + (n == 1 ? '' : 's') + ' kept for this visit' + (p ? ', ' + p + ' photo' + (p == 1 ? '' : 's') : '')
+		  + '. The last one is the one that counts (pH settles after 5+ minutes).');
+}
+
+function showSoilReading(r, time){
+	appendLogLine('#soil-output', time + '  ' + (r.line || ''));
+	$('#soil-diag').text('Tries ' + r.tries + ', echo ' + (r.echo == 1 ? 'yes' : 'no') + '. This session: '
+		+ r.sent + ' sent, own echo on ' + r.echoes + ' of ' + r.sent + ', ' + r.good + ' good, '
+		+ r.bad + ' garbled/exception, ' + r.noReply + ' no reply.');
+	if(r.soilOk == 1){
+		$('#soil-hint').text('');
+		SOIL_TILES.forEach(function(k){
+			$('#soil-' + k).removeClass('pd-clipsal-bad').text(Number(r[k]).toFixed(SOIL_DECIMALS[k]) + (SOIL_UNITS[k] || ''));
+		});
+		if(soilVisit.savedId) resetSoilVisit();  // the last visit is saved - this reading starts a new one
+		var kept = {time: new Date().toISOString(), address: r.addr, raw: r.raw};
+		SOIL_TILES.forEach(function(k){ kept[k] = Number(r[k]); });
+		soilVisit.readings.push(kept);
+		showSoilKept();
+		return;
+	}
+	$('.pd-soil-tiles .pd-clipsal-tile-value').addClass('pd-clipsal-bad').text('no data');
+	var why = {
+		noReply: r.echoes == 0
+			? 'Nothing came back, not even Paula\'s own request. Check the pin 18 to J2 TX and SCL to J2 DE wires, the J5 V50/GND power, that R2 is bridged (RX under 0.5 V), and that both Paula jumpers are on DIGITAL.'
+			: 'Paula hears her own request but the probe never answers. Check the probe power (J3), swap A and B, and check the address (factory default 2).',
+		garbled: 'A reply came back but it is garbled: A/B swapped, two probes on one address, a long cable without the J6 termination, or noise.',
+		implausible: 'The probe answered with values that cannot be a 7-in-1 soil probe: is it a different sensor on this address?'
+	};
+	var msg = why[r.result] || (String(r.result).indexOf('exception') == 0
+		? 'The probe refused the read (Modbus ' + r.result + '): it may be a different model.' : 'No reading: ' + r.result);
+	$('#soil-hint').text(msg);
+}
+
+// Phone photos are 3-12 MB; shrunk here to 1600 px JPEG (~300-600 KB) so they go up as one ordinary POST
+// field each, well under Tomcat's 2 MB form limit, and stay sharp enough for leaf detail.
+function addSoilPhoto(file){
+	if(soilVisit.savedId) resetSoilVisit();
+	var reader = new FileReader();
+	reader.onload = function(){
+		var img = new Image();
+		img.onload = function(){
+			var max = 1600, w = img.width, h = img.height, scale = Math.min(1, max / Math.max(w, h));
+			var canvas = document.createElement('canvas');
+			canvas.width = Math.round(w * scale);
+			canvas.height = Math.round(h * scale);
+			canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+			var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+			soilVisit.photos.push({dataUrl: dataUrl, takenAt: new Date(file.lastModified || Date.now()).toISOString()});
+			$('#soil-photo-previews').append($('<img>').attr('src', dataUrl));
+			showSoilKept();
+		};
+		img.src = reader.result;
+	};
+	reader.readAsDataURL(file);
+}
+
+function saveSoilVisit(){
+	var plant = $.trim($('#soil-plant').val());
+	var status = $('#soil-save-status');
+	if(!plant){ status.text('Give the plant a name first, so its visits stay together.'); return; }
+	if(soilVisit.readings.length == 0 && soilVisit.photos.length == 0 && !$.trim($('#soil-note').val())){
+		status.text('Nothing to save yet: read the soil, add a photo or write a note.');
+		return;
+	}
+	var btn = $('#soil-save-btn').prop('disabled', true).text('Saving...');
+	var visit = {plant: plant, note: $('#soil-note').val(), readings: soilVisit.readings,
+		probeAddress: parseInt($('#soil-address').val(), 10), clientTime: new Date().toString()};
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", data: {formName: "SoilTest", action: "save", visit: JSON.stringify(visit)}, dataType: "json",
+		success: function(result){
+			if(result[STATUS_KEY] != STATUS_SUCCESS){
+				btn.prop('disabled', false).text('Save Visit');
+				status.text('Not saved: ' + result[DATA_KEY]);
+				return;
+			}
+			var id = JSON.parse(result[DATA_KEY]).id;
+			uploadSoilPhotos(id, 0, function(failed){
+				soilVisit.savedId = id;
+				btn.text('Saved');
+				$('#soil-send-btn').prop('disabled', false);
+				status.text(failed ? failed + ' photo(s) did not upload - the visit is saved without them.' : '');
+				showSoilKept();
+				loadSoilPlants();
+			});
+		},
+		error: function(){
+			btn.prop('disabled', false).text('Save Visit');
+			status.text('Request failed - is the Pi reachable?');
+		}});
+}
+
+function uploadSoilPhotos(id, i, done, failed){
+	failed = failed || 0;
+	if(i >= soilVisit.photos.length){ done(failed); return; }
+	$('#soil-save-status').text('Uploading photo ' + (i + 1) + ' of ' + soilVisit.photos.length + '...');
+	var photo = soilVisit.photos[i];
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json",
+		data: {formName: "SoilTest", action: "photo", id: id, takenAt: photo.takenAt, jpeg: photo.dataUrl.replace(/^data:image\/jpeg;base64,/, '')},
+		success: function(result){ uploadSoilPhotos(id, i + 1, done, failed + (result[STATUS_KEY] == STATUS_SUCCESS ? 0 : 1)); },
+		error: function(){ uploadSoilPhotos(id, i + 1, done, failed + 1); }});
+}
+
+// Sends the saved visit to the Teleonome's Field Packet Receiver as a SoilVisit field packet (2026-11-27,
+// SoilTestProcessingHandler action=send). Paula gives a fresh TOTP code for each send, so a visit saved
+// in the orchard can be sent later, when Annabelle is reachable. Sending again is harmless.
+function sendSoilVisit(id){
+	if(!id) return;
+	var btn = $('#soil-send-btn').prop('disabled', true).text('Sending...');
+	var status = $('#soil-send-status').text('');
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json",
+		data: {formName: "SoilTest", action: "send", id: id, receiver: $.trim($('#soil-receiver').val())},
+		success: function(result){
+			if(result[STATUS_KEY] != STATUS_SUCCESS){
+				btn.prop('disabled', false).text('Send to Annabelle');
+				status.text('Not sent: ' + result[DATA_KEY]);
+				return;
+			}
+			var r = JSON.parse(result[DATA_KEY]);
+			btn.text(r.status == 'Already Received' ? 'Already there' : 'Sent');
+			status.text(r.status + ' by ' + r.receiver + ' (' + r.kb + ' KB). At her next Async Cycle Annabelle checks the code with her ESP32 (it must be used within 15 minutes) and adds the visit to the plant\'s record. If it is refused, Send again gets a fresh code.');
+		},
+		error: function(){
+			btn.prop('disabled', false).text('Send to Annabelle');
+			status.text('Request failed - is the Pi reachable?');
+		}});
 }

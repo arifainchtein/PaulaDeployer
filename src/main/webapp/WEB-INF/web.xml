@@ -29,6 +29,16 @@
     <url-pattern>/captures/*</url-pattern>
   </servlet-mapping>
 
+  <!-- Soil test visits (2026-11-27): /soiltests/ lists them, /soiltests/<id>/ is one, with its photos -->
+  <servlet>
+    <servlet-name>SoilVisitServlet</servlet-name>
+    <servlet-class>com.digitalstables.pauladeployer.servlet.SoilVisitServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>SoilVisitServlet</servlet-name>
+    <url-pattern>/soiltests/*</url-pattern>
+  </servlet-mapping>
+
   <welcome-file-list>
     <welcome-file>index.html</welcome-file>
   </welcome-file-list>
