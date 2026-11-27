@@ -281,9 +281,27 @@
 
   <div class="pd-clipsal-step pd-soil-visit">
     <div class="pd-clipsal-step-title"><span class="pd-clipsal-num">6</span>Keep it as a visit</div>
-    <label class="form-label mb-1" for="soil-plant">Plant</label>
-    <input type="text" id="soil-plant" class="form-control mb-2" list="soil-plant-list" placeholder="e.g. Meyer lemon by the shed" maxlength="60">
-    <datalist id="soil-plant-list"></datalist>
+    <!-- 2026-11-27: which plant or bed this visit is for, from Annabelle's Field Records (subjects.json): an existing one
+         (the visit goes straight onto its timeline) or a new one (it waits in Annabelle's Arrivals to be filed) -->
+    <label class="form-label mb-1" for="soil-for">For</label>
+    <div class="d-flex gap-2 mb-2">
+      <select id="soil-for" class="form-select"><option value="">New plant or bed (waits in Arrivals)</option></select>
+      <button id="soil-for-refresh" type="button" class="btn btn-outline-secondary btn-sm">Refresh</button>
+    </div>
+    <div id="soil-for-status" class="pd-soil-note"></div>
+    <div id="soil-new-subject">
+      <label class="form-label mb-1" for="soil-plant">Name</label>
+      <input type="text" id="soil-plant" class="form-control mb-2" list="soil-plant-list" placeholder="e.g. Meyer lemon next wall, or Bed 3" maxlength="60">
+      <datalist id="soil-plant-list"></datalist>
+      <div class="d-flex gap-2 mb-2">
+        <select id="soil-type" class="form-select"><option>Plant</option><option>Bed</option></select>
+        <select id="soil-area" class="form-select"><option value="">Area: decide on Annabelle</option></select>
+      </div>
+    </div>
+    <div class="form-check mb-2" id="soil-arrivals-box" style="display:none">
+      <input class="form-check-input" type="checkbox" id="soil-arrivals">
+      <label class="form-check-label" for="soil-arrivals">Leave in Arrivals anyway (file it on Annabelle)</label>
+    </div>
     <div id="soil-readings-kept" class="pd-soil-note">No readings kept yet. Every good reading is kept for this visit.</div>
     <label class="form-label mb-1 mt-2" for="soil-photo-input">Photos</label>
     <input type="file" id="soil-photo-input" class="form-control mb-2" accept="image/*" capture="environment" multiple>
@@ -294,7 +312,8 @@
     <div id="soil-save-status" class="pd-soil-note"></div>
     <label class="form-label mb-1 mt-3" for="soil-receiver">Send to (the Teleonome's Field Packet Receiver)</label>
     <input type="text" id="soil-receiver" class="form-control mb-2" value="http://annabelle-teleonome.local:8095/fieldpacket">
-    <button id="soil-send-btn" type="button" class="btn btn-primary w-100" disabled>Send to Annabelle</button>
+    <button id="soil-send-btn" type="button" class="btn btn-primary w-100">Send to Annabelle</button>
+    <div class="pd-soil-note">Send to Annabelle saves the visit first if it isn't saved yet.</div>
     <div id="soil-send-status" class="pd-soil-note"></div>
     <div class="pd-soil-note"><a href="soiltests/" target="_blank">All visits</a> &middot; <a href="#" id="soil-usb-link">Device on USB instead (Paula2)</a></div>
   </div>
@@ -677,7 +696,7 @@
 <script src="assets/js/jquery.min.js"></script>
 <script src="assets/bootstrap/js/bootstrap.min.js"></script>
 <script src="assets/leaflet/leaflet.js"></script>
-<script src="js/app.js?v=0.9.19"></script>
+<script src="js/app.js?v=0.9.21"></script>
 <script src="js/signalmap.js?v=0.9.11"></script>
 </body>
 </html>

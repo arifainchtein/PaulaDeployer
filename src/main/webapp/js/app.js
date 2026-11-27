@@ -674,10 +674,13 @@ $(function(){
 		$('#soil-find-status').text('');
 		$('#soil-find-btn').prop('disabled', false).text('Find Probe');
 		readPaulaClock();
+		loadSoilSubjects();
 		try{ var a = localStorage.getItem('pdSoilAddress'); if(a) $('#soil-address').val(a); }catch(e){}
 		window.scrollTo(0, 0);
 	});
 	$('#soil-find-btn').on('click', function(){ findSoilProbe(1); });
+	$('#soil-for').on('change', soilForChanged);
+	$('#soil-for-refresh').on('click', loadSoilSubjects);
 	$('#soil-clock-refresh-btn').on('click', function(){ readPaulaClock(); });
 	$('#soil-clock-phone-btn').on('click', function(){ setPaulaClock('phone'); });
 	$('#soil-clock-pi-btn').on('click', function(){ setPaulaClock('pi'); });
@@ -730,7 +733,8 @@ $(function(){
 					: 'Not sent: Paula\'s clock is ' + soilClockDiffText(offSeconds) + '. Annabelle would refuse the code. Press "Set from this phone" above, then Send again.');
 				return;
 			}
-			sendSoilVisit(soilVisit.savedId);
+			if(soilVisit.savedId) sendSoilVisit(soilVisit.savedId);
+			else saveSoilVisit(sendSoilVisit);  // not saved yet: save it (and its photos), then send
 		});
 	});
 	$('#soil-receiver').on('change', function(){
@@ -1820,7 +1824,7 @@ var SOIL_UNITS = {moist: '%', temp: ' °C'};
 
 function resetSoilVisit(){
 	soilVisit = {readings: [], photos: [], savedId: null};
-	$('#soil-send-btn').prop('disabled', true).text('Send to Annabelle');
+	$('#soil-send-btn').prop('disabled', false).text('Send to Annabelle');
 	$('#soil-send-status').text('');
 	try{ var r = localStorage.getItem('pdSoilReceiver'); if(r) $('#soil-receiver').val(r); }catch(e){}
 	$('#soil-photo-previews').empty();
@@ -1904,7 +1908,10 @@ function addSoilPhoto(file){
 	reader.readAsDataURL(file);
 }
 
-function saveSoilVisit(){
+// done (optional): called with the visit's id once it and its photos are saved - Send to Annabelle uses it to
+// save an unsaved visit first (2026-11-27: one button instead of Save, then Send)
+function saveSoilVisit(done){
+	if(typeof done !== 'function') done = null;
 	var plant = $.trim($('#soil-plant').val());
 	var status = $('#soil-save-status');
 	if(!plant){ status.text('Give the plant a name first, so its visits stay together.'); return; }
@@ -1913,7 +1920,10 @@ function saveSoilVisit(){
 		return;
 	}
 	var btn = $('#soil-save-btn').prop('disabled', true).text('Saving...');
+	var forId = $('#soil-for').val();
 	var visit = {plant: plant, note: $('#soil-note').val(), readings: soilVisit.readings,
+		target: forId, arrivals: forId ? $('#soil-arrivals').is(':checked') : false,
+		subjectType: $('#soil-type').val(), area: forId ? '' : $('#soil-area').val(),
 		probeAddress: parseInt($('#soil-address').val(), 10), clientTime: new Date().toString()};
 	$.ajax({url: "PaulaDeployerServlet", type: "POST", data: {formName: "SoilTest", action: "save", visit: JSON.stringify(visit)}, dataType: "json",
 		success: function(result){
@@ -1930,6 +1940,7 @@ function saveSoilVisit(){
 				status.text(failed ? failed + ' photo(s) did not upload - the visit is saved without them.' : '');
 				showSoilKept();
 				loadSoilPlants();
+				if(done) done(id);
 			});
 		},
 		error: function(){
@@ -2074,4 +2085,41 @@ function setPaulaClock(source){
 			showPaulaClock(JSON.parse(result[DATA_KEY]));
 		},
 		error: function(){ btns.prop('disabled', false); }});
+}
+
+// "For" (2026-11-27): Annabelle's plants and beds, by area, from her Field Records (SoilTest action=subjects). An
+// existing one: the visit goes straight onto its timeline (unless "Leave in Arrivals anyway"). New: name, Plant or
+// Bed, and a suggested area - it waits in Annabelle's Arrivals until it is filed there.
+var soilSubjects = [];
+function loadSoilSubjects(){
+	var keep = $('#soil-for').val();
+	$('#soil-for-status').text('Asking Annabelle for her plants and beds...');
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json", timeout: 20000,
+		data: {formName: "SoilTest", action: "subjects", receiver: $.trim($('#soil-receiver').val())},
+		success: function(result){
+			if(result[STATUS_KEY] != STATUS_SUCCESS){ $('#soil-for-status').text(result[DATA_KEY] + ' - you can still send it as new.'); return; }
+			var d = JSON.parse(result[DATA_KEY]);
+			soilSubjects = d.Subjects || [];
+			var sel = $('#soil-for').empty().append($('<option value="">').text('New plant or bed (waits in Arrivals)'));
+			var byArea = {};
+			soilSubjects.forEach(function(x){ (byArea[x.Area || ''] = byArea[x.Area || ''] || []).push(x); });
+			Object.keys(byArea).sort(function(a, b){ return (a === '') - (b === '') || a.localeCompare(b); }).forEach(function(area){
+				var g = $('<optgroup>').attr('label', area || 'Not in an area');
+				byArea[area].forEach(function(x){ g.append($('<option>').val(x['Record Id']).text(x.Name + (x.Type === 'Bed' ? ' (bed)' : ''))); });
+				sel.append(g);
+			});
+			var areaSel = $('#soil-area').empty().append($('<option value="">').text('Area: decide on Annabelle'));
+			(d.Areas || []).forEach(function(a){ areaSel.append($('<option>').val(a).text(a)); });
+			if(keep && soilSubjects.some(function(x){ return x['Record Id'] === keep; })) sel.val(keep);
+			$('#soil-for-status').text(soilSubjects.length + ' plants and beds on Annabelle.');
+			soilForChanged();
+		},
+		error: function(){ $('#soil-for-status').text('Could not ask Annabelle - you can still send it as new.'); }});
+}
+function soilForChanged(){
+	var id = $('#soil-for').val();
+	var x = soilSubjects.filter(function(s){ return s['Record Id'] === id; })[0];
+	$('#soil-new-subject').toggle(!x);
+	$('#soil-arrivals-box').toggle(!!x);
+	if(x) $('#soil-plant').val(x.Name);
 }

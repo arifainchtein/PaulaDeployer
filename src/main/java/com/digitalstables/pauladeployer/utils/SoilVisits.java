@@ -45,6 +45,12 @@ public class SoilVisits {
 		out.put("savedAt", FieldCaptures.format("yyyy-MM-dd HH:mm:ss z"));
 		out.put("clientTime", visit.optString("clientTime", ""));
 		out.put("probeAddress", visit.optInt("probeAddress", 2));
+		// 2026-11-27, Annabelle's Field Records: the existing plant or bed it is for (record id), or a new one's type and
+		// suggested area; "arrivals" = leave it in Arrivals anyway. Sent as they are in the packet's data.json.
+		if (!visit.optString("target", "").isEmpty()) out.put("target", visit.optString("target"));
+		if (visit.optBoolean("arrivals", false)) out.put("arrivals", true);
+		out.put("subjectType", "Bed".equals(visit.optString("subjectType")) ? "Bed" : "Plant");
+		if (!visit.optString("area", "").isEmpty()) out.put("area", visit.optString("area"));
 		out.put("readings", visit.optJSONArray("readings") == null ? new JSONArray() : visit.getJSONArray("readings"));
 		out.put("photos", new JSONArray());
 		java.text.SimpleDateFormat iso = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'");

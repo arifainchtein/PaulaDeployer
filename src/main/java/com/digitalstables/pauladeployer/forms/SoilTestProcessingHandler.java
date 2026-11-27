@@ -28,6 +28,7 @@ import com.digitalstables.pauladeployer.utils.Utils;
 //   action=plants         -> ["Meyer lemon", ...] plant names used so far
 //   action=save&visit={plant, note, readings, probeAddress, clientTime} -> {"id"}
 //   action=photo&id=..&jpeg=<base64>&takenAt=.. -> {"file"}  (one photo per request, shrunk by the page)
+//   action=subjects&receiver=.. -> Annabelle's {"Areas", "Subjects"} for the "For" list
 //   action=send&id=..&receiver=http://annabelle-teleonome.local:8095/fieldpacket -> {"status","packetId","receiver","kb"}
 //                         the visit as a SoilVisit field packet to a Teleonome's Field Packet Receiver
 // Goes through PaulaRadio like ClipsalUart, so it always talks to Paula and keeps the port open.
@@ -84,6 +85,24 @@ public class SoilTestProcessingHandler extends ProcessingFormHandler{
 					}
 				}
 				return ok(data.toString());
+			}
+			if("subjects".equals(action)){
+				// Annabelle's plants, beds and areas (FieldRecordPages subjects.json), fetched by the Pi: phones often
+				// can't resolve .local names
+				String receiver = request.getParameter("receiver");
+				if(receiver == null || !receiver.matches("https?://[A-Za-z0-9.:_-]+(/[A-Za-z0-9._/-]*)?")) receiver = FieldPacketSender.DEFAULT_RECEIVER;
+				String url = receiver.replaceAll("/fieldpacket/?$", "") + "/fieldrecords/subjects.json";
+				try{
+					java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+					c.setConnectTimeout(8000);
+					c.setReadTimeout(8000);
+					if(c.getResponseCode() != 200) return error("Annabelle answered " + c.getResponseCode() + " for " + url);
+					try(java.io.InputStream in = c.getInputStream()){
+						return ok(new String(org.apache.commons.io.IOUtils.toByteArray(in), java.nio.charset.StandardCharsets.UTF_8));
+					}
+				}catch(java.io.IOException e){
+					return error("Could not reach " + url + ": " + e.getMessage());
+				}
 			}
 			if("send".equals(action)){
 				return send(request.getParameter("id"), request.getParameter("receiver"));
