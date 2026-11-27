@@ -27,7 +27,7 @@ import com.digitalstables.pauladeployer.utils.Utils;
 //   action=plants         -> ["Meyer lemon", ...] plant names used so far
 //   action=save&visit={plant, note, readings, probeAddress, clientTime} -> {"id"}
 //   action=photo&id=..&jpeg=<base64>&takenAt=.. -> {"file"}  (one photo per request, shrunk by the page)
-//   action=send&id=..&receiver=http://annabelle.local:8095/fieldpacket -> {"status","packetId","receiver","kb"}
+//   action=send&id=..&receiver=http://annabelle-teleonome.local:8095/fieldpacket -> {"status","packetId","receiver","kb"}
 //                         the visit as a SoilVisit field packet to a Teleonome's Field Packet Receiver
 // Goes through PaulaRadio like ClipsalUart, so it always talks to Paula and keeps the port open.
 public class SoilTestProcessingHandler extends ProcessingFormHandler{

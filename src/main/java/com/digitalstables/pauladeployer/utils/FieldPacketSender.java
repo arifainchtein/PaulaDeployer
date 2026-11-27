@@ -32,7 +32,7 @@ import org.json.JSONObject;
 // sending a visit again is harmless: the receiver answers "Already Received".
 public class FieldPacketSender {
 
-	public static final String DEFAULT_RECEIVER = "http://annabelle.local:8095/fieldpacket";
+	public static final String DEFAULT_RECEIVER = "http://annabelle-teleonome.local:8095/fieldpacket";
 	private static final int TIMEOUT_MS = 30000;
 
 	public static byte[] buildSoilVisitPacket(JSONObject visit, File visitDir, String packetId) throws IOException {
