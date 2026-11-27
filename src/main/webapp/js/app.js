@@ -9,6 +9,11 @@ $(function(){
 	loadHeaderInfo();
 	loadQueue();
 	setInterval(renderHeaderTime, 1000);
+	readPaulaClock();
+	setInterval(function(){ readPaulaClock(); }, 60000);
+	// Set Paula Time: from the Pi when its clock is NTP-synced, otherwise from this phone (set by the phone
+	// network, so right even when the Pi is offline)
+	$('#paula-time-btn').on('click', function(){ setPaulaClock(piNtpSynchronized === true ? 'pi' : 'phone'); });
 
 	// Sets the Pi's clock from the internet (NTP, falling back to an HTTP Date header).
 	$('#internet-time-btn').on('click', function(){
@@ -1123,11 +1128,25 @@ function formatPiTime(){
 	}).replace(',', '');
 }
 
+function formatClock(offsetMillis){
+	return new Date(Date.now() + offsetMillis).toLocaleString('en-AU', {
+		timeZone: piTimeZone, day: '2-digit', month: '2-digit', year: '2-digit',
+		hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZoneName: 'short'
+	}).replace(',', '');
+}
+
 function renderHeaderTime(){
-	if(piClockOffsetMillis === null) return;
-	var label = formatPiTime();
-	if(piNtpSynchronized === false) label += ' (not synced)';
-	$('#header-time').text(label).toggleClass('pd-time-unsynced', piNtpSynchronized === false);
+	if(piClockOffsetMillis !== null){
+		var label = 'Pi ' + formatPiTime();
+		if(piNtpSynchronized === false) label += ' (not synced)';
+		$('#header-time').text(label).toggleClass('pd-time-unsynced', piNtpSynchronized === false);
+	}
+	if(paulaClockOffsetMillis !== null){
+		var off = paulaClockOffsetMillis / 1000;
+		var bad = Math.abs(off) > SOIL_CLOCK_MAX_OFF_SECONDS;
+		$('#header-paula-time').text('Paula ' + formatClock(paulaClockOffsetMillis) + (bad ? ' (' + soilClockDiffText(off) + ')' : ''))
+			.toggleClass('pd-time-off', bad);
+	}
 }
 
 function loadQueue(){
@@ -2001,6 +2020,7 @@ function findSoilProbe(from){
 // refuses a code more than one 30 s step ahead, so it is shown on the screen and checked before every send.
 // Compared with this phone's clock (set by the phone network, so right even when the Pi is offline) and the Pi's.
 var SOIL_CLOCK_MAX_OFF_SECONDS = 25;
+var paulaClockOffsetMillis = null;  // Paula's clock minus this phone's, for the header
 
 function soilClockDiffText(sec){
 	var a = Math.abs(sec);
@@ -2011,9 +2031,11 @@ function soilClockDiffText(sec){
 
 // done(offSeconds against the phone, or null) when given
 function readPaulaClock(done){
-	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json", data: {formName: "SoilTest", action: "clock"},
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json", data: {formName: "PaulaClock", action: "get"},
 		success: function(result){
 			if(result[STATUS_KEY] != STATUS_SUCCESS){
+				paulaClockOffsetMillis = null;
+				$('#header-paula-time').text('Paula: ' + result[DATA_KEY]).addClass('pd-time-off');
 				$('#soil-clock-text').text('?');
 				$('#soil-clock-diff').attr('class', 'pd-soil-off').text(result[DATA_KEY]);
 				if(done) done(null);
@@ -2026,6 +2048,8 @@ function readPaulaClock(done){
 }
 
 function showPaulaClock(c){
+	paulaClockOffsetMillis = c.paulaMillis - Date.now();
+	renderHeaderTime();
 	var off = (c.paulaMillis - Date.now()) / 1000;
 	var piOff = (c.piMillis - Date.now()) / 1000;
 	$('#soil-clock-text').text(c.paulaText);
@@ -2037,12 +2061,16 @@ function showPaulaClock(c){
 }
 
 function setPaulaClock(source){
-	var btns = $('#soil-clock-phone-btn, #soil-clock-pi-btn').prop('disabled', true);
+	var btns = $('#soil-clock-phone-btn, #soil-clock-pi-btn, #paula-time-btn').prop('disabled', true);
 	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json",
-		data: {formName: "SoilTest", action: "setClock", source: source, phoneMillis: Date.now()},
+		data: {formName: "PaulaClock", action: "set", source: source, phoneMillis: Date.now()},
 		success: function(result){
 			btns.prop('disabled', false);
-			if(result[STATUS_KEY] != STATUS_SUCCESS){ $('#soil-clock-diff').attr('class', 'pd-soil-off').text(result[DATA_KEY]); return; }
+			if(result[STATUS_KEY] != STATUS_SUCCESS){
+				$('#soil-clock-diff').attr('class', 'pd-soil-off').text(result[DATA_KEY]);
+				alert('Could not set Paula\'s time: ' + result[DATA_KEY]);
+				return;
+			}
 			showPaulaClock(JSON.parse(result[DATA_KEY]));
 		},
 		error: function(){ btns.prop('disabled', false); }});

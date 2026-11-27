@@ -24,8 +24,6 @@ import com.digitalstables.pauladeployer.utils.Utils;
 //   action=read&address=2 -> ReadSoil#2 -> {"soilOk","addr","moist","temp","ph","ec","n","p","k","salt","raw",
 //                            "result","tries","echo","sent","echoes","bad","noReply","good","line"}
 //   action=find&from=1&to=24 -> FindSoil#1#24 -> {"found":"10" (comma separated, empty = none),"echoes","garbled"}
-//   action=clock          -> GetTime -> {"paulaMillis","paulaText","piMillis","piNtp"} Paula's clock as real time
-//   action=setClock&source=pi|phone&phoneMillis=.. -> Paula's RTC from the Pi's or the phone's clock, then clock
 //   action=stop           -> StopSoil (pins 18/33 back to the flow sensors; sent when leaving the screen)
 //   action=plants         -> ["Meyer lemon", ...] plant names used so far
 //   action=save&visit={plant, note, readings, probeAddress, clientTime} -> {"id"}
@@ -70,16 +68,6 @@ public class SoilTestProcessingHandler extends ProcessingFormHandler{
 				return ok(new JSONObject().put("file", file).toString());
 			}
 
-			if("clock".equals(action)){
-				return ok(paulaClock().toString());
-			}
-			if("setClock".equals(action)){
-				// source=phone: the phone's clock (phoneMillis), for an offline Pi; otherwise the Pi's
-				long when = "phone".equals(request.getParameter("source")) ? Long.parseLong(request.getParameter("phoneMillis")) : System.currentTimeMillis();
-				String problem = PaulaRadio.get().setClockTo(when);
-				if(problem != null) return error(problem);
-				return ok(paulaClock().toString());
-			}
 			if("find".equals(action)){
 				int from = Integer.parseInt(request.getParameter("from")), to = Integer.parseInt(request.getParameter("to"));
 				String reply = PaulaRadio.get().command("FindSoil#" + from + "#" + to, FIND_TIMEOUT_MILLISECONDS);
@@ -178,29 +166,6 @@ public class SoilTestProcessingHandler extends ProcessingFormHandler{
 			return error(status + (answer.has("Reason") ? ": " + answer.optString("Reason") : "") + " (HTTP " + answer.optInt("httpStatus") + ")");
 		}
 		return ok(new JSONObject().put("status", status).put("packetId", packetId).put("receiver", receiver).put("kb", packet.length / 1024).toString());
-	}
-
-	// Paula's clock as real UTC, from GetTime's codeTime= line (v16+): the RTC holds Melbourne wall-clock time and
-	// codeTime is that wall-clock time read as if it were UTC, so it is turned back into a real instant here.
-	// {"paulaMillis", "paulaText", "piMillis", "piNtp"}; the page compares paulaMillis with the phone's clock too.
-	private JSONObject paulaClock() throws Exception{
-		long piMillis = System.currentTimeMillis();
-		String reply = PaulaRadio.get().command("GetTime", TIMEOUT_MILLISECONDS);
-		if(reply == null) throw new Exception("Paula did not answer GetTime - is it plugged in?");
-		long codeTime = -1;
-		for(String line : reply.split("\\n")){
-			if(line.trim().startsWith("codeTime=")) codeTime = Long.parseLong(line.trim().substring("codeTime=".length()).trim());
-		}
-		if(codeTime < 0) throw new Exception("Paula's GetTime has no codeTime (needs Paula.ino version 16 or later): " + reply);
-		java.time.ZonedDateTime local = java.time.LocalDateTime.ofEpochSecond(codeTime, 0, java.time.ZoneOffset.UTC)
-				.atZone(java.time.ZoneId.of(Constants.DEVICE_TIME_ZONE));
-		JSONObject c = new JSONObject();
-		c.put("paulaMillis", local.toInstant().toEpochMilli());
-		c.put("paulaText", local.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM HH:mm:ss")));
-		c.put("piMillis", piMillis);
-		Boolean ntp = Utils.isNtpSynchronized();
-		if(ntp != null) c.put("piNtp", ntp.booleanValue());
-		return c;
 	}
 
 	private JSONObject ok(String data){

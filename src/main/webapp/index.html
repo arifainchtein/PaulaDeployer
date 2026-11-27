@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="assets/bootstrap/css/bootstrap.min.css">
 <link rel="stylesheet" href="assets/leaflet/leaflet.css">
 <!-- ?v= forces phones to reload these after a deploy - bump it with Constants.VERSION -->
-<link rel="stylesheet" href="css/style.css?v=0.9.9">
+<link rel="stylesheet" href="css/style.css?v=0.9.10">
 </head>
 <body>
 
@@ -17,10 +17,13 @@
        a button that sets the Pi's clock from the internet. -->
   <div class="pd-header-clock">
     <div id="header-time" class="pd-header-time">&nbsp;</div>
+    <!-- Paula's own clock (2026-11-27, PaulaClockProcessingHandler): her codes for Annabelle are made from it -->
+    <div id="header-paula-time" class="pd-header-time">Paula &hellip;</div>
     <!-- Green = Paula herself, not the device on the bench (2026-11-11): Send Command here opens the
          same Send Command screen, but what you type goes to Paula. -->
     <div class="pd-header-btns">
       <button id="internet-time-btn" type="button" class="btn btn-sm btn-ds-green pd-header-time-btn">Set Pi Time</button>
+      <button id="paula-time-btn" type="button" class="btn btn-sm btn-ds-green pd-header-time-btn">Set Paula Time</button>
       <button id="paula-command-btn" type="button" class="btn btn-sm btn-ds-green pd-header-time-btn">Send Command</button>
     </div>
   </div>
@@ -201,7 +204,7 @@
       <ul>
         <li>Clipsall RS485 board: <strong>bridge R2</strong> (the 10k between the MAX485E's RO and J2 RX) with a solder blob or 0&Omega;, and keep R3 (20k). Without it, Paula's level shifter holds RX at ~2.4&nbsp;V and nothing is received.</li>
         <li>Check: with power on, A to GND and B to V50, J2 <strong>RX</strong> should read <strong>under 0.5&nbsp;V</strong>.</li>
-        <li>R1 (10k DE pull-down) can stay. If sending is flaky (echo=0 below), remove R1.</li>
+        <li><strong>Remove R1</strong> (the 10k pull-down from DE to GND). On Paula, DE is wired to SCL, which the RTC, OLED, ADS1115 and INA228 share; R1 holds SCL too low for I&sup2;C, so Paula's clock can't be read or set (found 2026-11-27). Check: powered, SCL to GND reads close to 3.3&nbsp;V.</li>
       </ul>
     </div>
     <div class="pd-clipsal-step">
@@ -674,7 +677,7 @@
 <script src="assets/js/jquery.min.js"></script>
 <script src="assets/bootstrap/js/bootstrap.min.js"></script>
 <script src="assets/leaflet/leaflet.js"></script>
-<script src="js/app.js?v=0.9.18"></script>
+<script src="js/app.js?v=0.9.19"></script>
 <script src="js/signalmap.js?v=0.9.11"></script>
 </body>
 </html>

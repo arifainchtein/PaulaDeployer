@@ -418,3 +418,5 @@ html, body {
 .pd-soil-clock { border: 1px solid #dee2e6; border-radius: 8px; padding: 8px 10px; font-size: 14px; }
 .pd-soil-clock .pd-soil-off { color: #c92a2a; font-weight: 600; }
 .pd-soil-clock .pd-soil-ok { color: #2b8a3e; }
+.pd-header-time.pd-time-off { color: #c92a2a; font-weight: 600; }
+.pd-header-btns { flex-wrap: wrap; }
