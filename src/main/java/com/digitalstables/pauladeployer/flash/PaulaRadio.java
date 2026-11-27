@@ -174,9 +174,14 @@ public class PaulaRadio {
 	// The Nearby Devices "Set Paula's clock" button: sets it from the Pi's clock whether or not the
 	// Pi is NTP-synced (the page shows that, so the user decides). Returns null when it worked.
 	public synchronized String setClockNow() {
+		return setClockTo(System.currentTimeMillis());
+	}
+
+	// Sets Paula's RTC to a given moment (the phone's clock, from Test Soil Sensor). Returns null when it worked.
+	public synchronized String setClockTo(long epochMillis) {
 		if (!ensureOpen()) return "Paula not found - is it plugged in?";
 		try {
-			writeSetTime();
+			writeSetTime(epochMillis);
 			return null;
 		} catch (IOException | InterruptedException e) {
 			close();
@@ -185,7 +190,11 @@ public class PaulaRadio {
 	}
 
 	private void writeSetTime() throws IOException, InterruptedException {
-		String command = SetDeviceTimeProcessingHandler.setTimeCommand();
+		writeSetTime(System.currentTimeMillis());
+	}
+
+	private void writeSetTime(long epochMillis) throws IOException, InterruptedException {
+		String command = SetDeviceTimeProcessingHandler.setTimeCommand(epochMillis);
 		output.write(command.getBytes(StandardCharsets.UTF_8));
 		output.flush();
 		Thread.sleep(1500);

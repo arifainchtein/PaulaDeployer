@@ -666,8 +666,17 @@ $(function(){
 		$('#soil-read-btn').prop('disabled', false).text('Read Soil');
 		resetSoilVisit();
 		loadSoilPlants();
+		$('#soil-find-status').text('');
+		$('#soil-find-btn').prop('disabled', false).text('Find Probe');
+		readPaulaClock();
+		try{ var a = localStorage.getItem('pdSoilAddress'); if(a) $('#soil-address').val(a); }catch(e){}
 		window.scrollTo(0, 0);
 	});
+	$('#soil-find-btn').on('click', function(){ findSoilProbe(1); });
+	$('#soil-clock-refresh-btn').on('click', function(){ readPaulaClock(); });
+	$('#soil-clock-phone-btn').on('click', function(){ setPaulaClock('phone'); });
+	$('#soil-clock-pi-btn').on('click', function(){ setPaulaClock('pi'); });
+	$('#soil-address').on('change', function(){ rememberSoilAddress($(this).val()); });
 	$('#soil-usb-link').on('click', function(e){
 		e.preventDefault();
 		$('#soil-test-body').empty();
@@ -708,7 +717,17 @@ $(function(){
 		this.value = '';  // the same photo can be picked again, and the next pick adds to these
 	});
 	$('#soil-save-btn').on('click', saveSoilVisit);
-	$('#soil-send-btn').on('click', function(){ sendSoilVisit(soilVisit.savedId); });
+	$('#soil-send-btn').on('click', function(){
+		// the code Paula sends is made from her clock: check it first, so a wrong clock never costs a wrong code
+		readPaulaClock(function(offSeconds){
+			if(offSeconds === null || Math.abs(offSeconds) > SOIL_CLOCK_MAX_OFF_SECONDS){
+				$('#soil-send-status').text(offSeconds === null ? 'Could not read Paula\'s clock - not sent.'
+					: 'Not sent: Paula\'s clock is ' + soilClockDiffText(offSeconds) + '. Annabelle would refuse the code. Press "Set from this phone" above, then Send again.');
+				return;
+			}
+			sendSoilVisit(soilVisit.savedId);
+		});
+	});
 	$('#soil-receiver').on('change', function(){
 		try{ localStorage.setItem('pdSoilReceiver', $.trim($(this).val())); }catch(e){}
 	});
@@ -1822,6 +1841,7 @@ function showSoilReading(r, time){
 		SOIL_TILES.forEach(function(k){
 			$('#soil-' + k).removeClass('pd-clipsal-bad').text(Number(r[k]).toFixed(SOIL_DECIMALS[k]) + (SOIL_UNITS[k] || ''));
 		});
+		rememberSoilAddress(r.addr);
 		if(soilVisit.savedId) resetSoilVisit();  // the last visit is saved - this reading starts a new one
 		var kept = {time: new Date().toISOString(), address: r.addr, raw: r.raw};
 		SOIL_TILES.forEach(function(k){ kept[k] = Number(r[k]); });
@@ -1933,4 +1953,97 @@ function sendSoilVisit(id){
 			btn.prop('disabled', false).text('Send to Annabelle');
 			status.text('Request failed - is the Pi reachable?');
 		}});
+}
+
+function rememberSoilAddress(a){
+	try{ localStorage.setItem('pdSoilAddress', String(a)); }catch(e){}
+}
+
+// "Find Probe" (2026-11-27, Paula.ino v18 FindSoil): asks addresses 1-247, 24 at a time, and stops at the first
+// group where something answers. Probes leave the factory on 2 (or 1); Gloria's ModbusSensorBus moves the ones it
+// finds to 10 and up, so the first group usually has it. Takes ~6 s per group.
+var SOIL_FIND_GROUP = 24;
+function findSoilProbe(from){
+	var to = Math.min(247, from + SOIL_FIND_GROUP - 1);
+	var btn = $('#soil-find-btn').prop('disabled', true).text('Finding...');
+	var status = $('#soil-find-status').text('Asking addresses ' + from + '-' + to + '...');
+	$('#soil-read-btn').prop('disabled', true);
+	function done(){ btn.prop('disabled', false).text('Find Probe'); $('#soil-read-btn').prop('disabled', false); }
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json", timeout: 30000,
+		data: {formName: "SoilTest", action: "find", from: from, to: to},
+		success: function(result){
+			if(result[STATUS_KEY] != STATUS_SUCCESS){ done(); status.text(result[DATA_KEY]); return; }
+			var r = JSON.parse(result[DATA_KEY]);
+			if(r.found){
+				done();
+				var list = r.found.split(',');
+				$('#soil-address').val(list[0]);
+				rememberSoilAddress(list[0]);
+				status.text('Found on ' + list.join(', ') + (list.length > 1 ? ' - more than one device: using ' + list[0] + '.' : '.') + ' Press Read Soil.');
+				return;
+			}
+			if(r.echoes == 0){
+				done();
+				status.text('No echo of Paula\'s own requests - check the TX / DE / RX wiring and that R2 is bridged before searching further.');
+				return;
+			}
+			if(to >= 247){
+				done();
+				status.text('Nothing answered on 1-247' + (r.garbled > 0 ? ' (' + r.garbled + ' garbled replies: try swapping A and B)' : '') + '. Check the probe power (J3) and A/B, or its baud rate (9600).');
+				return;
+			}
+			findSoilProbe(to + 1);
+		},
+		error: function(){ done(); status.text('Request failed - is Paula plugged in?'); }});
+}
+
+// Paula's clock (2026-11-27): the code that goes with each field packet is made from it, and Annabelle's ESP32
+// refuses a code more than one 30 s step ahead, so it is shown on the screen and checked before every send.
+// Compared with this phone's clock (set by the phone network, so right even when the Pi is offline) and the Pi's.
+var SOIL_CLOCK_MAX_OFF_SECONDS = 25;
+
+function soilClockDiffText(sec){
+	var a = Math.abs(sec);
+	if(a < 3) return 'right';
+	var t = a < 90 ? Math.round(a) + ' s' : a < 5400 ? Math.round(a / 60) + ' min' : (a / 3600).toFixed(1) + ' h';
+	return t + (sec > 0 ? ' ahead' : ' behind');
+}
+
+// done(offSeconds against the phone, or null) when given
+function readPaulaClock(done){
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json", data: {formName: "SoilTest", action: "clock"},
+		success: function(result){
+			if(result[STATUS_KEY] != STATUS_SUCCESS){
+				$('#soil-clock-text').text('?');
+				$('#soil-clock-diff').attr('class', 'pd-soil-off').text(result[DATA_KEY]);
+				if(done) done(null);
+				return;
+			}
+			var off = showPaulaClock(JSON.parse(result[DATA_KEY]));
+			if(done) done(off);
+		},
+		error: function(){ $('#soil-clock-text').text('?'); if(done) done(null); }});
+}
+
+function showPaulaClock(c){
+	var off = (c.paulaMillis - Date.now()) / 1000;
+	var piOff = (c.piMillis - Date.now()) / 1000;
+	$('#soil-clock-text').text(c.paulaText);
+	$('#soil-clock-diff').attr('class', Math.abs(off) > SOIL_CLOCK_MAX_OFF_SECONDS ? 'pd-soil-off' : 'pd-soil-ok')
+		.text('(' + soilClockDiffText(off) + ' against this phone)');
+	$('#soil-clock-pi').text('The Pi\'s clock is ' + soilClockDiffText(piOff) + ' against this phone'
+		+ (c.piNtp === true ? ', NTP-synced.' : c.piNtp === false ? ', not NTP-synced (no internet?) - use "Set from this phone".' : '.'));
+	return off;
+}
+
+function setPaulaClock(source){
+	var btns = $('#soil-clock-phone-btn, #soil-clock-pi-btn').prop('disabled', true);
+	$.ajax({url: "PaulaDeployerServlet", type: "POST", dataType: "json",
+		data: {formName: "SoilTest", action: "setClock", source: source, phoneMillis: Date.now()},
+		success: function(result){
+			btns.prop('disabled', false);
+			if(result[STATUS_KEY] != STATUS_SUCCESS){ $('#soil-clock-diff').attr('class', 'pd-soil-off').text(result[DATA_KEY]); return; }
+			showPaulaClock(JSON.parse(result[DATA_KEY]));
+		},
+		error: function(){ btns.prop('disabled', false); }});
 }

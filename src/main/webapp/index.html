@@ -250,6 +250,17 @@
   <div class="input-group mb-2">
     <span class="input-group-text">Probe address</span>
     <input type="number" id="soil-address" class="form-control" value="2" min="1" max="247">
+    <button id="soil-find-btn" type="button" class="btn btn-outline-secondary">Find Probe</button>
+  </div>
+  <div id="soil-find-status" class="pd-soil-note mb-2"></div>
+  <div class="pd-soil-clock mb-2">
+    <div>Paula's clock: <strong id="soil-clock-text">&ndash;</strong> <span id="soil-clock-diff"></span></div>
+    <div id="soil-clock-pi" class="pd-soil-note"></div>
+    <div class="d-flex gap-2 mt-1">
+      <button id="soil-clock-phone-btn" type="button" class="btn btn-sm btn-outline-secondary">Set from this phone</button>
+      <button id="soil-clock-pi-btn" type="button" class="btn btn-sm btn-outline-secondary">Set from the Pi</button>
+      <button id="soil-clock-refresh-btn" type="button" class="btn btn-sm btn-link">Refresh</button>
+    </div>
   </div>
   <button id="soil-read-btn" type="button" class="btn btn-warning w-100 pd-clipsal-read-btn">Read Soil</button>
   <div class="pd-soil-tiles">
@@ -663,7 +674,7 @@
 <script src="assets/js/jquery.min.js"></script>
 <script src="assets/bootstrap/js/bootstrap.min.js"></script>
 <script src="assets/leaflet/leaflet.js"></script>
-<script src="js/app.js?v=0.9.16"></script>
+<script src="js/app.js?v=0.9.18"></script>
 <script src="js/signalmap.js?v=0.9.11"></script>
 </body>
 </html>

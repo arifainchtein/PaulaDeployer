@@ -34,7 +34,13 @@ public class SetDeviceTimeProcessingHandler extends ProcessingFormHandler{
 	// SetTime#date#month#yy#dayOfWeek#hour#minute#second for this Pi's clock now, in the devices' zone.
 	// Also used by PaulaRadio to set Paula's own clock.
 	public static String setTimeCommand(){
-		ZonedDateTime now = ZonedDateTime.now(ZoneId.of(Constants.DEVICE_TIME_ZONE));
+		return setTimeCommand(System.currentTimeMillis());
+	}
+
+	// The same for a given moment (2026-11-27: Test Soil Sensor's "Set from this phone" sends the phone's clock,
+	// for when the Pi is offline and not NTP-synced).
+	public static String setTimeCommand(long epochMillis){
+		ZonedDateTime now = java.time.Instant.ofEpochMilli(epochMillis).atZone(ZoneId.of(Constants.DEVICE_TIME_ZONE));
 		int dayOfWeek = now.getDayOfWeek().getValue() % 7 + 1;  // java: Monday=1..Sunday=7 -> Sunday=1..Saturday=7
 		return String.format("SetTime#%d#%d#%02d#%d#%d#%02d#%02d",
 				now.getDayOfMonth(), now.getMonthValue(), now.getYear() % 100, dayOfWeek,
