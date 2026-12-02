@@ -36,6 +36,7 @@ public class FirmwareFlasher {
 	private static final int DATA_RATE = 115200;
 	private static final int READ_TIMEOUT_MILLISECONDS = 500;
 	private static final int MAX_WAIT_MILLISECONDS = 30000;
+	private static final int MAX_RESENDS_AFTER_READY = 2;  // see sendCommand: "Ok-Ready" = the device just booted
 
 	public SerialPort findTargetPort() {
 		return findTargetPort(true);
@@ -268,12 +269,25 @@ public class FirmwareFlasher {
 
 			StringBuilder transcript = new StringBuilder();
 			long deadline = System.currentTimeMillis() + MAX_WAIT_MILLISECONDS;
+			int resends = 0;
 			while (System.currentTimeMillis() < deadline) {
 				if (input.ready()) {
 					String line = input.readLine();
 					if (line != null) {
 						if (transcript.length() > 0) transcript.append("\n");
 						transcript.append(line);
+						// 2026-12-02: opening the port resets boards whose USB-serial chip wires DTR/RTS to EN, so the
+						// command (sent 100 ms after opening) lands while the device boots and is lost. Some sketches
+						// (Chinampa, gloria-tank-flow-pump, pancho-tank-flow, seedling-monitor) print "Ok-Ready" at the
+						// end of setup() - that is not the reply: the device has just finished booting, so send the
+						// command again and keep waiting. (Chinampa v9's upgrade ended "GetProductDefinition failed".)
+						if (line.trim().equals("Ok-Ready") && resends < MAX_RESENDS_AFTER_READY) {
+							resends++;
+							logger.debug("sendCommand: device reported Ok-Ready (it rebooted) - sending " + mask(command) + " again");
+							output.write(command, 0, command.length());
+							output.flush();
+							continue;
+						}
 						if (line.contains("Ok") || line.contains("Failure")) {
 							return transcript.toString();
 						}
