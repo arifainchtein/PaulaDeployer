@@ -18,7 +18,9 @@ import org.json.JSONObject;
 import com.digitalstables.pauladeployer.utils.SoilVisits;
 
 // Soil test visits (SoilVisits, 2026-11-27):
-//   GET /soiltests/              -> every visit, by plant, newest first
+//   GET /soiltests/              -> every visit, by plant, newest first, with a Send button on each one not yet
+//                                   received by a Teleonome and "Send all unsent" (2026-12-02: visits saved out of
+//                                   Annabelle's WiFi range could only be sent from the Soil screen, one at a time)
 //   GET /soiltests/<id>/         -> one visit: readings, note, photos
 //   GET /soiltests/<id>/<file>   -> visit.json or a photo
 public class SoilVisitServlet extends HttpServlet {
@@ -33,6 +35,8 @@ public class SoilVisitServlet extends HttpServlet {
 			+ "th:first-child,td:first-child{text-align:left}.v{border:1px solid #dee2e6;border-radius:8px;padding:10px;margin:10px 0}"
 			+ ".m{color:#6c757d;font-size:13px}.ph img{width:96px;height:96px;object-fit:cover;border-radius:6px;margin:0 6px 6px 0}"
 			+ ".big img{max-width:100%;border-radius:8px;margin:6px 0}.note{white-space:pre-wrap}"
+			+ "button{font-size:15px;padding:6px 12px;border-radius:6px;border:1px solid #0d6efd;background:#0d6efd;color:#fff;margin:6px 0}"
+			+ "button:disabled{opacity:.6}.st{font-size:13px;margin-left:8px}.ok{color:#198754}.bad{color:#dc3545}"
 			+ "@media(prefers-color-scheme:dark){body{background:#1e1e1e;color:#e9ecef}td,th,.v{border-color:#495057}a{color:#74c0fc}}</style>";
 
 	public void doGet(HttpServletRequest req, HttpServletResponse res) throws IOException {
@@ -71,6 +75,13 @@ public class SoilVisitServlet extends HttpServlet {
 				+ "<p><a href=\"/\">Back to Paula Deployer</a></p>");
 		List<JSONObject> visits = SoilVisits.all();
 		if (visits.isEmpty()) out.println("<p>No visits yet.</p>");
+		int unsent = 0;
+		for (JSONObject v : visits) if (!received(v)) unsent++;
+		if (unsent > 0) {
+			out.println("<p><button id=\"sendAll\" type=\"button\">Send all unsent (" + unsent + ") to Annabelle</button>"
+					+ "<span id=\"sendAllStatus\" class=\"st m\"></span><br><span class=\"m\">Paula must be plugged in (she gives"
+					+ " each visit its code) and the Pi on Annabelle's WiFi.</span></p>");
+		}
 		Map<String, StringBuilder> byPlant = new LinkedHashMap<String, StringBuilder>();
 		for (JSONObject v : visits) {
 			StringBuilder sb = byPlant.computeIfAbsent(v.optString("plant"), k -> new StringBuilder());
@@ -81,13 +92,17 @@ public class SoilVisitServlet extends HttpServlet {
 			JSONObject last = lastReading(v);
 			if (last != null) sb.append("<div class=\"m\">").append(summary(last)).append("</div>");
 			sb.append("<div class=\"m\">").append(sentText(v)).append("</div>");
+			if (!received(v)) {
+				sb.append("<div><button type=\"button\" class=\"send\" data-id=\"").append(esc(id)).append("\">")
+						.append(v.has("sent") ? "Send again" : "Send").append("</button><span class=\"st\"></span></div>");
+			}
 			if (!v.optString("note").isEmpty()) sb.append("<div class=\"note\">").append(esc(v.optString("note"))).append("</div>");
 			sb.append(thumbs(v)).append("</div>");
 		}
 		for (Map.Entry<String, StringBuilder> e : byPlant.entrySet()) {
 			out.println("<h2>" + esc(e.getKey()) + "</h2>" + e.getValue());
 		}
-		out.println("</body></html>");
+		out.println(SEND_SCRIPT + "</body></html>");
 	}
 
 	private void visitPage(String id, HttpServletResponse res) throws IOException {
@@ -126,6 +141,38 @@ public class SoilVisitServlet extends HttpServlet {
 		}
 		out.println("</div></body></html>");
 	}
+
+	// Received or Already Received by a Teleonome: no Send button. A refusal (or a send that never got an answer
+	// it liked) keeps it, as "Send again".
+	private static boolean received(JSONObject v) {
+		JSONObject sent = v.optJSONObject("sent");
+		if (sent == null) return false;
+		String status = sent.optString("status");
+		return "Received".equals(status) || "Already Received".equals(status);
+	}
+
+	// One send at a time through the main page's SoilTest action=send (Paula's serial port is one at a time
+	// anyway), to the receiver the Soil screen last used (same origin, so its localStorage), else the default.
+	private static final String SEND_SCRIPT = "<script>\n"
+			+ "function receiver(){try{return localStorage.getItem('pdSoilReceiver')||'';}catch(e){return '';}}\n"
+			+ "function sendVisit(btn){return new Promise(function(done){\n"
+			+ "  var st=btn.nextElementSibling; btn.disabled=true; btn.textContent='Sending...'; st.className='st'; st.textContent='';\n"
+			+ "  var body=new URLSearchParams({formName:'SoilTest',action:'send',id:btn.dataset.id,receiver:receiver()});\n"
+			+ "  fetch('/PaulaDeployerServlet',{method:'POST',body:body}).then(function(r){return r.json();}).then(function(r){\n"
+			+ "    if(r.Status!='Success'){btn.disabled=false; btn.textContent='Send again'; st.className='st bad'; st.textContent='Not sent: '+r.Data; done(false); return;}\n"
+			+ "    var d=JSON.parse(r.Data); btn.remove(); st.className='st ok'; st.textContent=d.status+' by '+d.receiver+' ('+d.kb+' KB)'; done(true);\n"
+			+ "  }).catch(function(){btn.disabled=false; btn.textContent='Send again'; st.className='st bad'; st.textContent='Request failed - is the Pi reachable?'; done(false);});\n"
+			+ "});}\n"
+			+ "document.querySelectorAll('button.send').forEach(function(b){b.addEventListener('click',function(){sendVisit(b);});});\n"
+			+ "var all=document.getElementById('sendAll');\n"
+			+ "if(all) all.addEventListener('click',async function(){\n"
+			+ "  var list=Array.from(document.querySelectorAll('button.send')), ok=0, st=document.getElementById('sendAllStatus');\n"
+			+ "  all.disabled=true;\n"
+			+ "  for(var i=0;i<list.length;i++){st.textContent='Sending '+(i+1)+' of '+list.length+'...'; if(await sendVisit(list[i])) ok++;}\n"
+			+ "  st.textContent=ok+' of '+list.length+' sent'+(ok<list.length?' - the others say why below; press Send again on them.':'.');\n"
+			+ "  all.disabled=document.querySelectorAll('button.send').length==0;\n"
+			+ "});\n"
+			+ "</script>";
 
 	private static String sentText(JSONObject v) {
 		JSONObject sent = v.optJSONObject("sent");
