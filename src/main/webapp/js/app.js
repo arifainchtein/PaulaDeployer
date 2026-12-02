@@ -697,11 +697,13 @@ $(function(){
 			$('#soil-hint').text('Probe address must be a number from 1 to 247.');
 			return;
 		}
-		btn.prop('disabled', true).text('Reading...');
+		btn.prop('disabled', true).text('Settling...');
+		$('#soil-hint').text('Hold the probe still. Paula\'s LEDs light up one by one in yellow until the reading is steady (up to 90 s), then all go green.');
 		$.ajax({
 			url: "PaulaDeployerServlet",
 			type: "POST",
-			data: {formName: "SoilTest", action: "read", address: address},
+			data: {formName: "SoilTest", action: "read", address: address, settle: 1},
+			timeout: 120000,
 			dataType: "json",
 			success: function(result){
 				btn.prop('disabled', false).text('Read Soil');
@@ -1860,7 +1862,9 @@ function showSoilReading(r, time){
 		+ r.sent + ' sent, own echo on ' + r.echoes + ' of ' + r.sent + ', ' + r.good + ' good, '
 		+ r.bad + ' garbled/exception, ' + r.noReply + ' no reply.');
 	if(r.soilOk == 1){
-		$('#soil-hint').text('');
+		$('#soil-hint').text(r.settled === undefined ? 'Single reading (Paula\'s firmware is older than v19, so it did not wait to settle).'
+			: r.settled == 1 ? 'Steady after ' + r.settleSeconds + ' s (' + r.readings + ' reads).'
+			: 'Not steady after ' + r.settleSeconds + ' s - pH or moisture still changing. Kept anyway; press Read Soil again to re-check.');
 		SOIL_TILES.forEach(function(k){
 			$('#soil-' + k).removeClass('pd-clipsal-bad').text(Number(r[k]).toFixed(SOIL_DECIMALS[k]) + (SOIL_UNITS[k] || ''));
 		});

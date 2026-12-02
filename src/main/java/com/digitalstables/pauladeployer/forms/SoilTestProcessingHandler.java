@@ -21,8 +21,9 @@ import com.digitalstables.pauladeployer.utils.Utils;
 // "Test Soil Sensor" (2026-11-27): a 7-in-1 RS485 soil probe through a Clipsall RS485 board on Paula's own
 // terminals (TX pin 18, RX pin 33, DE on SCL), read by Paula.ino v17's ReadSoil. Plus the visit: the good
 // readings, phone photos and a note for one plant, kept on the Pi (SoilVisits).
-//   action=read&address=2 -> ReadSoil#2 -> {"soilOk","addr","moist","temp","ph","ec","n","p","k","salt","raw",
-//                            "result","tries","echo","sent","echoes","bad","noReply","good","line"}
+//   action=read&address=2[&settle=0] -> ReadSoil#2#settle (v19: until steady, up to 90 s; settle=0: one read) -> {"soilOk","addr","moist","temp","ph","ec","n","p","k","salt","raw",
+//                            "result","tries","echo","sent","echoes","bad","noReply","good","line"
+//                            [,"settled","settleSeconds","readings" - with settle on v19]}
 //   action=find&from=1&to=24 -> FindSoil#1#24 -> {"found":"10" (comma separated, empty = none),"echoes","garbled"}
 //   action=stop           -> StopSoil (pins 18/33 back to the flow sensors; sent when leaving the screen)
 //   action=plants         -> ["Meyer lemon", ...] plant names used so far
@@ -39,6 +40,8 @@ public class SoilTestProcessingHandler extends ProcessingFormHandler{
 	private static final int TIMEOUT_MILLISECONDS = 12000;
 	// FindSoil asks 24 addresses at ~220 ms each (~5 s), plus the 3 s boot wait if the port was closed
 	private static final int FIND_TIMEOUT_MILLISECONDS = 20000;
+	// ReadSoil#addr#settle (Paula.ino v19) reads once a second until pH and moisture settle, giving up at 90 s
+	private static final int SETTLE_TIMEOUT_MILLISECONDS = 110000;
 
 	public SoilTestProcessingHandler(HttpServletRequest req, HttpServletResponse res, ServletContext servletContext) throws ServletException{
 		super(req, res, servletContext);
@@ -115,7 +118,10 @@ public class SoilTestProcessingHandler extends ProcessingFormHandler{
 				// default 2, the probe's factory address
 			}
 			if(address < 1 || address > 247) return error("Probe address must be 1-247.");
-			String reply = PaulaRadio.get().command("ReadSoil#" + address, TIMEOUT_MILLISECONDS);
+			// settle=1 (the Read Soil button): Paula's LEDs count in yellow until the reading is steady, then go green
+			boolean settle = !"0".equals(request.getParameter("settle"));
+			String reply = PaulaRadio.get().command("ReadSoil#" + address + (settle ? "#settle" : ""),
+					settle ? SETTLE_TIMEOUT_MILLISECONDS : TIMEOUT_MILLISECONDS);
 			if(reply == null){
 				return error("Paula did not answer - is it plugged in?");
 			}
