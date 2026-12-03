@@ -420,3 +420,8 @@ html, body {
 .pd-soil-clock .pd-soil-ok { color: #2b8a3e; }
 .pd-header-time.pd-time-off { color: #c92a2a; font-weight: 600; }
 .pd-header-btns { flex-wrap: wrap; }
+
+/* Soil Sample and Care Round (2026-12-04): a soft clay brown, for the field work - soil, watering, feeding.
+   #8f6a4e on white text is 4.8:1 (WCAG AA). */
+.btn-earth { background: #8f6a4e; border-color: #8f6a4e; color: #fff; }
+.btn-earth:hover, .btn-earth:active, .btn-earth:focus { background: #7a5a42; border-color: #7a5a42; color: #fff; }
