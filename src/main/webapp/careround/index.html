@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Care Round</title>
+<!-- Care Round (2026-12-04, CareRoundProcessingHandler / CareRounds): water and feed the trees of one area on the
+     phone, then send them all to Annabelle as one CareRound field packet with Paula's code - one send, one Async
+     Cycle. Kept on the Pi until Annabelle has it, so it works out of her WiFi range; the tree list is the last one
+     she gave. A draft is kept in the phone's localStorage while you walk. -->
+<style>
+:root{--bg:#eef0f2;--card:#fff;--fg:#212529;--muted:#6c757d;--line:#dee2e6;--green:#2a670e;--blue:#3977b5;--warn:#b45309;--bad:#dc3545}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1d1f;--card:#24272a;--fg:#e9ecef;--muted:#adb5bd;--line:#3a3f44;--green:#8fd16a;--blue:#74a9e0;--warn:#f59f00;--bad:#ff6b6b}}
+*{box-sizing:border-box}
+body{margin:0;padding:12px 12px 96px;background:var(--bg);color:var(--fg);font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 8px}
+a{color:var(--blue)}.m{color:var(--muted);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--green)}.warn{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+.tree.on{border:2px solid var(--green)}
+label{display:block;font-size:13px;color:var(--muted);margin:8px 0 2px}
+input,select,textarea,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+input,select,textarea{width:100%}
+textarea{min-height:60px}
+button{cursor:pointer;min-height:44px}
+button.p{background:var(--green);color:#fff;border:0}button.b{background:var(--blue);color:#fff;border:0}
+button.s{background:transparent}button.x{min-height:36px;padding:4px 10px}
+button.feed.on{background:var(--green);color:#fff;border-color:var(--green)}
+button:disabled{opacity:.5}
+.row{display:flex;gap:6px;align-items:center;margin:6px 0}
+.row .in{flex:1 1 auto;min-width:0}.row .amt{width:80px;flex:0 0 80px}.row .un{width:66px;flex:0 0 66px;padding:10px 4px}
+.lit{display:flex;gap:8px;align-items:center}
+.lit input{font-size:22px;width:110px;flex:0 0 110px;text-align:right}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.rec{display:inline-block;padding:2px 8px;border-radius:10px;background:var(--green);color:#fff;font-size:12px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 -2px 8px rgba(0,0,0,.08)}
+.bar #sum{flex:1;font-size:14px}
+.round{border-top:1px solid var(--line);padding:8px 0}
+.round:first-child{border-top:0}
+#msg:empty,#sendMsg:empty{display:none}
+.hide{display:none}
+</style>
+</head>
+<body>
+<h1>Care Round</h1>
+<div class="m"><a href="../">Paula Deployer</a> &middot; <a href="#rounds">Rounds sent</a></div>
+<div id="src" class="m" style="margin-top:6px">Asking Annabelle for her trees...</div>
+<div id="msg" class="card bad"></div>
+
+<div class="card">
+  <label for="area">Area</label>
+  <select id="area"></select>
+  <label for="time">When</label>
+  <input id="time" type="datetime-local">
+  <label for="note">Note for the whole round (optional)</label>
+  <textarea id="note" placeholder="e.g. hot day, soil dry on top"></textarea>
+  <div id="editing" class="m warn hide" style="margin-top:6px"></div>
+</div>
+
+<div class="card">
+  <h2>For all trees</h2>
+  <div class="m">Fill these in once, then change any tree below.</div>
+  <label for="allL">Water</label>
+  <div class="lit"><input id="allL" type="number" inputmode="decimal" min="0" step="any" placeholder="0"><span>L</span></div>
+  <div class="chips">
+    <button class="s x" id="fillEmpty">Every tree with no litres yet</button>
+    <button class="s x" id="fillClaude">Claude's litres</button>
+  </div>
+  <label>Feed</label>
+  <div id="allRows"></div>
+  <div class="chips">
+    <button class="s x" id="allAnother">+ Another fertilizer</button>
+    <button class="s x" id="feedAll">Feed every tree</button>
+    <button class="s x" id="feedClaude">Feed Claude's picks</button>
+  </div>
+  <div class="chips"><button class="s x" id="clearAll">Clear every tree</button></div>
+</div>
+
+<div id="trees"></div>
+
+<div id="sendMsg" class="card"></div>
+
+<div class="card" id="rounds">
+  <h2>Rounds</h2>
+  <div id="roundList" class="m">...</div>
+</div>
+
+<div class="bar">
+  <div id="sum">Nothing entered yet</div>
+  <button class="p" id="send">Save &amp; Send</button>
+</div>
+
+<template id="rowT"><div class="row"><select class="in"></select><input class="amt" type="number" inputmode="decimal" min="0" step="any" placeholder="qty"><select class="un"><option>g</option><option>kg</option><option>ml</option><option>L</option></select><button class="s x del" title="Remove">&times;</button></div></template>
+
+<script>
+var SERVLET = '../PaulaDeployerServlet';
+var D = {Areas: [], Subjects: [], Inputs: []};   // Annabelle's subjects.json
+var editId = '';                                  // the round being changed (a rejected or unsent one)
+var DRAFT = 'pdCareDraft';
+
+function receiver(){ try{ return localStorage.getItem('pdSoilReceiver') || ''; }catch(e){ return ''; } }
+function api(params){
+	params.formName = 'CareRound';
+	if(!params.receiver && receiver()) params.receiver = receiver();
+	return fetch(SERVLET, {method: 'POST', body: new URLSearchParams(params)}).then(function(r){ return r.json(); })
+		.then(function(r){ if(r.Status !== 'Success') throw new Error(r.Data); return JSON.parse(r.Data); });
+}
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function pad(n){ return (n < 10 ? '0' : '') + n; }
+function nowLocal(){ var t = new Date(); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate())+'T'+pad(t.getHours())+':'+pad(t.getMinutes()); }
+function num(x){ return x == Math.round(x) ? String(Math.round(x)) : String(Math.round(x * 10) / 10); }
+function short(t){ return t ? t.replace(/^\d{4}-/, '') : ''; }
+function msg(t){ document.getElementById('msg').textContent = t || ''; }
+
+// ------------------------------------------------------------ fertilizer rows
+function inputOptions(sel, chosen){
+	sel.innerHTML = '<option value="">Fertilizer...</option>';
+	D.Inputs.forEach(function(i){
+		var o = document.createElement('option');
+		o.value = i['Input Id']; o.dataset.unit = i.Unit || 'g';
+		o.textContent = i.Name + (i.Brand ? ' (' + i.Brand + ')' : '');
+		sel.appendChild(o);
+	});
+	if(chosen && !D.Inputs.some(function(i){ return i['Input Id'] === chosen.inputId; })){
+		// an input this list no longer has (deleted on Annabelle): kept so it can be seen and removed
+		var o = document.createElement('option'); o.value = chosen.inputId; o.textContent = (chosen.name || chosen.inputId) + ' (not on Annabelle)'; sel.appendChild(o);
+	}
+}
+function addRow(box, x){
+	var r = document.getElementById('rowT').content.firstElementChild.cloneNode(true);
+	var sel = r.querySelector('.in'), un = r.querySelector('.un');
+	inputOptions(sel, x);
+	sel.onchange = function(){ var o = sel.options[sel.selectedIndex]; if(o && o.dataset.unit) un.value = o.dataset.unit; changed(); };
+	if(x){ sel.value = x.inputId; r.querySelector('.amt').value = x.amount; un.value = x.unit; }
+	r.querySelector('.amt').oninput = changed; un.onchange = changed;
+	r.querySelector('.del').onclick = function(){ r.remove(); changed(); };
+	box.appendChild(r);
+}
+function readRows(box){
+	var out = [], bad = null;
+	box.querySelectorAll('.row').forEach(function(r){
+		var sel = r.querySelector('.in'), id = sel.value, a = parseFloat(r.querySelector('.amt').value);
+		if(!id) return;
+		var name = sel.options[sel.selectedIndex].textContent.replace(/ \(.*\)$/, '');
+		if(!(a > 0)){ bad = 'how much ' + name + '?'; return; }
+		out.push({inputId: id, name: name, amount: a, unit: r.querySelector('.un').value});
+	});
+	return {inputs: out, bad: bad};
+}
+
+// ------------------------------------------------------------ trees
+function areaTrees(){
+	var a = document.getElementById('area').value;
+	return D.Subjects.filter(function(s){ return (s.Area || '') === a; });
+}
+function drawTrees(entries){
+	var box = document.getElementById('trees'); box.innerHTML = '';
+	var by = {}; (entries || []).forEach(function(e){ by[e.target] = e; });
+	var list = areaTrees();
+	if(!list.length){ box.innerHTML = '<div class="card m">No plants or beds in this area.</div>'; }
+	list.forEach(function(s){
+		var id = s['Record Id'], rec = s.Recommendation || null, e = by[id] || {};
+		var recL = rec && rec['Irrigate Litres'] > 0 ? rec['Irrigate Litres'] : null, recF = rec && rec.Fertilize === true;
+		var li = s['Last Irrigated'], lf = s['Last Fertilized'];
+		var c = document.createElement('div'); c.className = 'card tree'; c.dataset.id = id; c.dataset.name = s.Name;
+		if(recL) c.dataset.recl = recL; if(recF) c.dataset.recf = '1';
+		c.innerHTML = '<h2>' + esc(s.Name) + (s.Type === 'Bed' ? ' (bed)' : '') + (s.Size ? ' <span class="m">' + esc(s.Size) + '</span>' : '') + '</h2>'
+			+ '<div class="m">' + (rec ? 'Claude: ' + (recL ? num(recL) + ' L' : 'no water') + (recF ? ', <span class="rec">feed</span>' : ', no feed')
+				+ (rec.Why ? ' &middot; ' + esc(rec.Why) : '') : 'No advice from Claude yet') + '</div>'
+			+ '<div class="m">Watered ' + (li ? short(li.Time) + ' (' + num(li.Litres) + ' L)' : 'never recorded')
+			+ ' &middot; fed ' + (lf ? short(lf.Time) : 'never recorded') + '</div>'
+			+ '<div class="lit" style="margin-top:8px"><input class="l" type="number" inputmode="decimal" min="0" step="any" placeholder="0"><span>L</span>'
+			+ (recL ? '<button class="s x useRec">' + num(recL) + '</button>' : '') + '<button class="s x feed">Feed</button></div>'
+			+ '<div class="rows hide"></div><button class="s x another hide" style="margin-top:4px">+ Another</button>'
+			+ ' <a href="#" class="m noteLink">note</a><textarea class="tn hide" placeholder="Only for this tree"></textarea>';
+		var l = c.querySelector('.l'), rows = c.querySelector('.rows'), feed = c.querySelector('.feed'), another = c.querySelector('.another'), tn = c.querySelector('.tn');
+		if(e.litres) l.value = e.litres;
+		l.oninput = changed;
+		if(c.querySelector('.useRec')) c.querySelector('.useRec').onclick = function(){ l.value = recL; changed(); };
+		feed.onclick = function(){ setFeed(c, !feed.classList.contains('on')); changed(); };
+		another.onclick = function(){ addRow(rows); };
+		c.querySelector('.noteLink').onclick = function(ev){ ev.preventDefault(); tn.classList.toggle('hide'); if(!tn.classList.contains('hide')) tn.focus(); };
+		tn.oninput = changed;
+		if(e.note){ tn.value = e.note; tn.classList.remove('hide'); }
+		if(e.inputs && e.inputs.length){ setFeed(c, true, e.inputs); }
+		box.appendChild(c);
+	});
+	changed(true);
+}
+// Feed on: the rows from "For all trees" (or the given ones); off: no rows.
+function setFeed(c, on, inputs){
+	var feed = c.querySelector('.feed'), rows = c.querySelector('.rows'), another = c.querySelector('.another');
+	feed.classList.toggle('on', on); rows.classList.toggle('hide', !on); another.classList.toggle('hide', !on);
+	rows.innerHTML = '';
+	if(!on) return;
+	var src = inputs || readRows(document.getElementById('allRows')).inputs;
+	if(src.length) src.forEach(function(x){ addRow(rows, x); }); else addRow(rows);
+}
+
+// ------------------------------------------------------------ the round
+function collect(){
+	var entries = [], bad = null;
+	document.querySelectorAll('#trees .tree').forEach(function(c){
+		var e = {target: c.dataset.id, name: c.dataset.name}, lv = c.querySelector('.l').value.trim();
+		if(lv !== ''){ var l = parseFloat(lv); if(!(l > 0)) bad = bad || c.dataset.name + ': how many litres?'; else e.litres = l; }
+		if(c.querySelector('.feed').classList.contains('on')){
+			var r = readRows(c.querySelector('.rows'));
+			if(r.bad) bad = bad || c.dataset.name + ': ' + r.bad;
+			if(r.inputs.length) e.inputs = r.inputs; else bad = bad || c.dataset.name + ': which fertilizer?';
+		}
+		var n = c.querySelector('.tn').value.trim(); if(n) e.note = n;
+		c.classList.toggle('on', !!(e.litres || e.inputs));
+		if(e.litres || e.inputs) entries.push(e);
+	});
+	return {round: {area: document.getElementById('area').value, time: document.getElementById('time').value.replace('T', ' '),
+		note: document.getElementById('note').value.trim(), entries: entries}, bad: bad};
+}
+function changed(noSave){
+	var c = collect(), L = 0, fed = 0;
+	c.round.entries.forEach(function(e){ if(e.litres) L += e.litres; if(e.inputs) fed++; });
+	var n = c.round.entries.length;
+	document.getElementById('sum').innerHTML = n ? n + (n === 1 ? ' tree' : ' trees') + ' &middot; ' + num(L) + ' L &middot; ' + fed + ' fed' : 'Nothing entered yet';
+	if(noSave !== true) try{ localStorage.setItem(DRAFT, JSON.stringify({editId: editId, round: c.round})); }catch(e){}
+}
+
+function send(){
+	var c = collect();
+	if(c.bad){ alert(c.bad); return; }
+	if(!c.round.entries.length){ alert('No tree has litres or fertilizer yet.'); return; }
+	var btn = document.getElementById('send'), sm = document.getElementById('sendMsg');
+	btn.disabled = true; sm.className = 'card'; sm.textContent = 'Saving on the Pi...';
+	var p = {action: 'save', round: JSON.stringify(c.round)}; if(editId) p.id = editId;
+	api(p).then(function(d){
+		var id = d.id;
+		try{ localStorage.removeItem(DRAFT); }catch(e){}
+		editId = ''; document.getElementById('editing').classList.add('hide');
+		sm.textContent = 'Saved. Sending to Annabelle with Paula\'s code...';
+		return api({action: 'send', id: id}).then(function(s){
+			sm.className = 'card ok';
+			sm.textContent = s.status + ' by Annabelle. She applies it at her next Async Cycle - this page checks.';
+			reset(); loadRounds(); watch(id, 0);
+		}, function(err){
+			sm.className = 'card warn';
+			sm.textContent = 'Saved on the Pi, not sent: ' + err.message + ' Send it from Rounds below when Paula is on Annabelle\'s WiFi.';
+			reset(); loadRounds();
+		});
+	}).catch(function(err){ sm.className = 'card bad'; sm.textContent = 'Not saved: ' + err.message; })
+	.finally(function(){ btn.disabled = false; });
+}
+function reset(){
+	document.getElementById('note').value = '';
+	document.getElementById('time').value = nowLocal();
+	drawTrees([]);
+}
+// Ask Annabelle what became of the round, every 20 s for up to 15 min.
+function watch(id, n){
+	api({action: 'state', id: id}).then(function(s){
+		loadRounds();
+		if(s.state === 'Inbox' && n < 45) setTimeout(function(){ watch(id, n + 1); }, 20000);
+		var sm = document.getElementById('sendMsg');
+		if(s.state === 'Ingested'){ sm.className = 'card ok'; sm.textContent = 'Applied on Annabelle: ' + (s.result || 'done') + '.'; }
+		if(s.state === 'Rejected'){ sm.className = 'card bad'; sm.textContent = 'Annabelle refused it: ' + (s.reason || '') + ' - press Change on it below, fix it and send again.'; }
+	}).catch(function(){ if(n < 45) setTimeout(function(){ watch(id, n + 1); }, 20000); });
+}
+
+// ------------------------------------------------------------ rounds kept on the Pi
+function stateText(r){
+	var st = r.state, sent = r.sent;
+	if(!sent) return '<span class="warn">Saved, not sent</span>';
+	if(sent.status !== 'Received' && sent.status !== 'Already Received') return '<span class="bad">Refused when sent: ' + esc(sent.status) + (sent.reason ? ' - ' + esc(sent.reason) : '') + '</span>';
+	if(!st || st.state === 'Inbox' || st.state === 'Unknown') return '<span class="warn">Sent ' + esc(sent.at) + ', waiting for Annabelle\'s Async Cycle</span>';
+	if(st.state === 'Ingested') return '<span class="ok">Applied' + (st.result ? ': ' + esc(st.result) : '') + '</span>';
+	if(st.state === 'Rejected') return '<span class="bad">Refused by Annabelle: ' + esc(st.reason || '') + '</span>';
+	return esc(st.state);
+}
+function loadRounds(){
+	api({action: 'list'}).then(function(list){
+		var box = document.getElementById('roundList');
+		if(!list.length){ box.textContent = 'None yet.'; return; }
+		box.innerHTML = '';
+		list.slice(0, 30).forEach(function(r){
+			var L = 0, fed = 0; r.entries.forEach(function(e){ if(e.litres) L += e.litres; if(e.inputs) fed++; });
+			var applied = r.state && r.state.state === 'Ingested';
+			var waiting = r.sent && (r.sent.status === 'Received' || r.sent.status === 'Already Received') && !applied && !(r.state && r.state.state === 'Rejected');
+			var canEdit = !r.sent || !(r.sent.status === 'Received' || r.sent.status === 'Already Received') || (r.state && r.state.state === 'Rejected');
+			var d = document.createElement('div'); d.className = 'round';
+			d.innerHTML = '<b>' + esc(r.area || 'No area') + '</b> ' + esc(r.time) + ' &middot; ' + r.entries.length + ' trees, ' + num(L) + ' L, ' + fed + ' fed'
+				+ '<div>' + stateText(r) + '</div><div class="chips"></div>';
+			var chips = d.querySelector('.chips');
+			function b(t, cls, f){ var x = document.createElement('button'); x.className = cls + ' x'; x.textContent = t; x.onclick = f; chips.appendChild(x); }
+			if(canEdit) b(r.sent ? 'Send again' : 'Send', 'b', function(){ this.disabled = true; var me = this;
+				api({action: 'send', id: r.id}).then(function(){ loadRounds(); watch(r.id, 0); }, function(e){ me.disabled = false; alert(e.message); }); });
+			if(waiting) b('Check', 's', function(){ watch(r.id, 45); });
+			if(canEdit) b('Change', 's', function(){ edit(r); });
+			if(!waiting) b('Delete', 's', function(){ if(!confirm('Delete this round from the Pi?' + (applied ? ' (Annabelle keeps what she applied.)' : ''))) return;
+				api({action: 'delete', id: r.id}).then(loadRounds, function(e){ alert(e.message); }); });
+			box.appendChild(d);
+		});
+	}).catch(function(e){ document.getElementById('roundList').textContent = e.message; });
+}
+function edit(r){
+	editId = r.id;
+	var ed = document.getElementById('editing'); ed.textContent = 'Changing the round of ' + r.time + ' - Save & Send replaces it.'; ed.classList.remove('hide');
+	load(r);
+	window.scrollTo(0, 0);
+}
+function load(r){
+	var areaSel = document.getElementById('area');
+	if([].some.call(areaSel.options, function(o){ return o.value === (r.area || ''); })) areaSel.value = r.area || '';
+	document.getElementById('time').value = (r.time || '').replace(' ', 'T') || nowLocal();
+	document.getElementById('note').value = r.note || '';
+	drawTrees(r.entries || []);
+}
+
+// ------------------------------------------------------------ start
+function start(){
+	api({action: 'subjects'}).then(function(d){
+		D = d; D.Inputs = D.Inputs || [];
+		var src = document.getElementById('src');
+		if(d.cached){ src.className = 'm warn'; src.textContent = d.why + '. Using her list from ' + d.cachedAt + ' - the round is kept on the Pi and sent when she is reachable.'; }
+		else src.textContent = D.Subjects.length + ' plants and beds, ' + D.Inputs.length + ' fertilizers, from Annabelle.';
+		var areas = {}; D.Subjects.forEach(function(s){ areas[s.Area || ''] = (areas[s.Area || ''] || 0) + 1; });
+		var sel = document.getElementById('area'); sel.innerHTML = '';
+		(D.Areas || []).concat(areas[''] ? [''] : []).forEach(function(a){
+			if(!areas[a]) return;
+			var o = document.createElement('option'); o.value = a; o.textContent = (a || 'Not in an area') + ' (' + areas[a] + ')'; sel.appendChild(o);
+		});
+		try{ var last = localStorage.getItem('pdCareArea'); if(last !== null && [].some.call(sel.options, function(o){ return o.value === last; })) sel.value = last; }catch(e){}
+		addRow(document.getElementById('allRows'));
+		var draft = null; try{ draft = JSON.parse(localStorage.getItem(DRAFT) || 'null'); }catch(e){}
+		if(draft && draft.round && draft.round.entries && draft.round.entries.length){
+			editId = draft.editId || '';
+			if(editId){ var ed = document.getElementById('editing'); ed.textContent = 'Changing a saved round - Save & Send replaces it.'; ed.classList.remove('hide'); }
+			load(draft.round);
+			msg(''); document.getElementById('sendMsg').className = 'card warn';
+			document.getElementById('sendMsg').textContent = 'Your unsent entries from before are back. "Clear every tree" starts again.';
+		}else{
+			document.getElementById('time').value = nowLocal();
+			drawTrees([]);
+		}
+	}).catch(function(e){ document.getElementById('src').textContent = ''; msg(e.message); });
+	loadRounds();
+}
+var shownArea = null;
+document.getElementById('area').onfocus = function(){ shownArea = this.value; };
+document.getElementById('area').onchange = function(){
+	var c = collect();
+	if(c.round.entries.length && !confirm('Leave the entries for this area? They are not saved.')){ if(shownArea !== null) this.value = shownArea; return; }
+	shownArea = this.value;
+	editId = ''; document.getElementById('editing').classList.add('hide');
+	try{ localStorage.setItem('pdCareArea', this.value); }catch(e){}
+	drawTrees([]); changed();
+};
+document.getElementById('time').onchange = changed;
+document.getElementById('note').oninput = changed;
+document.getElementById('fillEmpty').onclick = function(){
+	var v = parseFloat(document.getElementById('allL').value); if(!(v > 0)){ alert('Litres first.'); return; }
+	document.querySelectorAll('#trees .tree .l').forEach(function(l){ if(l.value.trim() === '') l.value = v; }); changed();
+};
+document.getElementById('fillClaude').onclick = function(){
+	var n = 0; document.querySelectorAll('#trees .tree').forEach(function(c){ if(c.dataset.recl){ c.querySelector('.l').value = c.dataset.recl; n++; } });
+	if(!n) alert('Claude has no litres for any tree in this area yet.'); changed();
+};
+document.getElementById('allAnother').onclick = function(){ addRow(document.getElementById('allRows')); };
+document.getElementById('feedAll').onclick = function(){
+	var r = readRows(document.getElementById('allRows')); if(r.bad || !r.inputs.length){ alert(r.bad || 'Choose the fertilizer and amount first.'); return; }
+	document.querySelectorAll('#trees .tree').forEach(function(c){ setFeed(c, true, r.inputs); }); changed();
+};
+document.getElementById('feedClaude').onclick = function(){
+	var r = readRows(document.getElementById('allRows')); if(r.bad || !r.inputs.length){ alert(r.bad || 'Choose the fertilizer and amount first.'); return; }
+	var n = 0; document.querySelectorAll('#trees .tree').forEach(function(c){ if(c.dataset.recf){ setFeed(c, true, r.inputs); n++; } });
+	if(!n) alert('Claude has not picked any tree in this area for feeding yet.'); changed();
+};
+document.getElementById('clearAll').onclick = function(){
+	if(!confirm('Clear the litres, feeds and notes of every tree?')) return;
+	editId = ''; document.getElementById('editing').classList.add('hide');
+	try{ localStorage.removeItem(DRAFT); }catch(e){}
+	document.getElementById('sendMsg').textContent = '';
+	reset();
+};
+document.getElementById('send').onclick = send;
+start();
+</script>
+</body>
+</html>
