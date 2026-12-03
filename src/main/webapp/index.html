@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="assets/bootstrap/css/bootstrap.min.css">
 <link rel="stylesheet" href="assets/leaflet/leaflet.css">
 <!-- ?v= forces phones to reload these after a deploy - bump it with Constants.VERSION -->
-<link rel="stylesheet" href="css/style.css?v=0.9.11">
+<link rel="stylesheet" href="css/style.css?v=0.9.12">
 </head>
 <body>
 
@@ -38,14 +38,17 @@
     <button id="stream-chat-btn" type="button" class="btn btn-info pd-toolbar-btn">Stream 2 Chat</button>
     <button id="nearby-btn" type="button" class="btn btn-info pd-toolbar-btn">Nearby Devices</button>
     <button id="lora-sniffer-btn" type="button" class="btn btn-info pd-toolbar-btn">Lora Sniffer</button>
+    <!-- Field work (2026-12-04): a row of its own between the blue and the yellow buttons. Pending Samples opens the
+         Care Round (water and feed many trees of an area, sent to Annabelle as one packet). -->
+    <div class="pd-toolbar-row">
+      <button id="test-soil-btn" type="button" class="btn btn-earth pd-toolbar-btn">Soil Sample</button>
+      <a href="careround/" class="btn btn-earth pd-toolbar-btn">Pending Samples</a>
+    </div>
     <button id="calibrate-csw-btn" type="button" class="btn btn-warning pd-toolbar-btn">Calibrate CSW</button>
     <button id="test-flow-btn" type="button" class="btn btn-warning pd-toolbar-btn">Test Flow Sensor</button>
     <button id="test-ultrasonic-btn" type="button" class="btn btn-warning pd-toolbar-btn">Test Ultrasonic</button>
     <button id="test-i2c-temp-btn" type="button" class="btn btn-warning pd-toolbar-btn">Test I2C Temp</button>
     <button id="test-pressure-btn" type="button" class="btn btn-warning pd-toolbar-btn">Test Tank Pressure</button>
-    <button id="test-soil-btn" type="button" class="btn btn-earth pd-toolbar-btn">Soil Sample</button>
-    <!-- Care Round (2026-12-04): water and feed many trees of an area, sent to Annabelle as one packet -->
-    <a href="careround/" class="btn btn-earth pd-toolbar-btn">Pending Samples</a>
     <button id="clipsal-uart-btn" type="button" class="btn btn-warning pd-toolbar-btn">Clipsal Uart</button>
     <button id="clipsal-2us-btn" type="button" class="btn btn-warning pd-toolbar-btn">Clipsal 2US</button>
     <button id="clipsal-vm-btn" type="button" class="btn btn-warning pd-toolbar-btn">Clipsal Voltage Monitor</button>

@@ -421,7 +421,9 @@ html, body {
 .pd-header-time.pd-time-off { color: #c92a2a; font-weight: 600; }
 .pd-header-btns { flex-wrap: wrap; }
 
-/* Soil Sample and Care Round (2026-12-04): a soft clay brown, for the field work - soil, watering, feeding.
-   #8f6a4e on white text is 4.8:1 (WCAG AA). */
-.btn-earth { background: #8f6a4e; border-color: #8f6a4e; color: #fff; }
-.btn-earth:hover, .btn-earth:active, .btn-earth:focus { background: #7a5a42; border-color: #7a5a42; color: #fff; }
+/* Soil Sample and Pending Samples (2026-12-04): a light, soft clay for the field work - soil, watering, feeding -
+   with dark brown text: #3b2a1e on #b99474 is 4.9:1 (WCAG AA), readable in the sun. */
+.btn-earth { background: #b99474; border-color: #b99474; color: #3b2a1e; }
+.btn-earth:hover, .btn-earth:active, .btn-earth:focus { background: #a8835f; border-color: #a8835f; color: #2a1d14; }
+/* a full-width row inside the 3-column toolbar grid, its buttons side by side */
+.pd-toolbar-row { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
