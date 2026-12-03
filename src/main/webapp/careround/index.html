@@ -17,6 +17,8 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 8px}
 a{color:var(--blue)}.m{color:var(--muted);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--green)}.warn{color:var(--warn)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
 .tree.on{border:2px solid var(--green)}
+.tree h2{display:flex;gap:8px;align-items:flex-start}.tree h2 .nm{flex:1}.tree h2 .skip{font-size:14px;font-weight:normal}
+.tree.skipped{opacity:.55}.tree.skipped .body{display:none}
 label{display:block;font-size:13px;color:var(--muted);margin:8px 0 2px}
 input,select,textarea,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
 input,select,textarea{width:100%}
@@ -152,7 +154,7 @@ function areaTrees(){
 	var a = document.getElementById('area').value;
 	return D.Subjects.filter(function(s){ return (s.Area || '') === a; });
 }
-function drawTrees(entries){
+function drawTrees(entries, skipped){
 	var box = document.getElementById('trees'); box.innerHTML = '';
 	var by = {}; (entries || []).forEach(function(e){ by[e.target] = e; });
 	var list = areaTrees();
@@ -163,7 +165,8 @@ function drawTrees(entries){
 		var li = s['Last Irrigated'], lf = s['Last Fertilized'];
 		var c = document.createElement('div'); c.className = 'card tree'; c.dataset.id = id; c.dataset.name = s.Name;
 		if(recL) c.dataset.recl = recL; if(recF) c.dataset.recf = '1';
-		c.innerHTML = '<h2>' + esc(s.Name) + (s.Type === 'Bed' ? ' (bed)' : '') + (s.Size ? ' <span class="m">' + esc(s.Size) + '</span>' : '') + '</h2>'
+		c.innerHTML = '<h2><span class="nm">' + esc(s.Name) + (s.Type === 'Bed' ? ' (bed)' : '') + (s.Size ? ' <span class="m">' + esc(s.Size) + '</span>' : '') + '</span>'
+			+ '<button class="s x skip">Not this one</button></h2><div class="body">'
 			+ '<div class="m">' + (rec ? 'Claude: ' + (recL ? num(recL) + ' L' : 'no water') + (recF ? ', <span class="rec">feed</span>' : ', no feed')
 				+ (rec.Why ? ' &middot; ' + esc(rec.Why) : '') : 'No advice from Claude yet') + '</div>'
 			+ '<div class="m">Watered ' + (li ? short(li.Time) + ' (' + num(li.Litres) + ' L)' : 'never recorded')
@@ -171,7 +174,7 @@ function drawTrees(entries){
 			+ '<div class="lit" style="margin-top:8px"><input class="l" type="number" inputmode="decimal" min="0" step="any" placeholder="0"><span>L</span>'
 			+ (recL ? '<button class="s x useRec">' + num(recL) + '</button>' : '') + '<button class="s x feed">Feed</button></div>'
 			+ '<div class="rows hide"></div><button class="s x another hide" style="margin-top:4px">+ Another</button>'
-			+ ' <a href="#" class="m noteLink">note</a><textarea class="tn hide" placeholder="Only for this tree"></textarea>';
+			+ ' <a href="#" class="m noteLink">note</a><textarea class="tn hide" placeholder="Only for this tree"></textarea></div>';
 		var l = c.querySelector('.l'), rows = c.querySelector('.rows'), feed = c.querySelector('.feed'), another = c.querySelector('.another'), tn = c.querySelector('.tn');
 		if(e.litres) l.value = e.litres;
 		l.oninput = changed;
@@ -182,10 +185,20 @@ function drawTrees(entries){
 		tn.oninput = changed;
 		if(e.note){ tn.value = e.note; tn.classList.remove('hide'); }
 		if(e.inputs && e.inputs.length){ setFeed(c, true, e.inputs); }
+		c.querySelector('.skip').onclick = function(){ setSkip(c, !c.classList.contains('skipped')); changed(); };
+		if((skipped || []).indexOf(id) >= 0) setSkip(c, true);
 		box.appendChild(c);
 	});
 	changed(true);
 }
+// "Not this one" (2026-12-04, Ari): left out of the round and of every "For all trees" button - fill all, then take
+// out the few that weren't done. Its litres and feed are cleared; "Include again" brings it back empty.
+function setSkip(c, on){
+	c.classList.toggle('skipped', on);
+	c.querySelector('.skip').textContent = on ? 'Include again' : 'Not this one';
+	if(on){ c.querySelector('.l').value = ''; setFeed(c, false); c.classList.remove('on'); }
+}
+function skippedIds(){ return [].map.call(document.querySelectorAll('#trees .tree.skipped'), function(c){ return c.dataset.id; }); }
 // Feed on: the rows from "For all trees" (or the given ones); off: no rows.
 function setFeed(c, on, inputs){
 	var feed = c.querySelector('.feed'), rows = c.querySelector('.rows'), another = c.querySelector('.another');
@@ -199,7 +212,7 @@ function setFeed(c, on, inputs){
 // ------------------------------------------------------------ the round
 function collect(){
 	var entries = [], bad = null;
-	document.querySelectorAll('#trees .tree').forEach(function(c){
+	document.querySelectorAll('#trees .tree:not(.skipped)').forEach(function(c){
 		var e = {target: c.dataset.id, name: c.dataset.name}, lv = c.querySelector('.l').value.trim();
 		if(lv !== ''){ var l = parseFloat(lv); if(!(l > 0)) bad = bad || c.dataset.name + ': how many litres?'; else e.litres = l; }
 		if(c.querySelector('.feed').classList.contains('on')){
@@ -218,8 +231,10 @@ function changed(noSave){
 	var c = collect(), L = 0, fed = 0;
 	c.round.entries.forEach(function(e){ if(e.litres) L += e.litres; if(e.inputs) fed++; });
 	var n = c.round.entries.length;
-	document.getElementById('sum').innerHTML = n ? n + (n === 1 ? ' tree' : ' trees') + ' &middot; ' + num(L) + ' L &middot; ' + fed + ' fed' : 'Nothing entered yet';
-	if(noSave !== true) try{ localStorage.setItem(DRAFT, JSON.stringify({editId: editId, round: c.round})); }catch(e){}
+	var sk = skippedIds().length;
+	document.getElementById('sum').innerHTML = (n ? n + (n === 1 ? ' tree' : ' trees') + ' &middot; ' + num(L) + ' L &middot; ' + fed + ' fed' : 'Nothing entered yet')
+		+ (sk ? ' &middot; ' + sk + ' left out' : '');
+	if(noSave !== true) try{ localStorage.setItem(DRAFT, JSON.stringify({editId: editId, round: c.round, skipped: skippedIds()})); }catch(e){}
 }
 
 function send(){
@@ -303,12 +318,12 @@ function edit(r){
 	load(r);
 	window.scrollTo(0, 0);
 }
-function load(r){
+function load(r, skipped){
 	var areaSel = document.getElementById('area');
 	if([].some.call(areaSel.options, function(o){ return o.value === (r.area || ''); })) areaSel.value = r.area || '';
 	document.getElementById('time').value = (r.time || '').replace(' ', 'T') || nowLocal();
 	document.getElementById('note').value = r.note || '';
-	drawTrees(r.entries || []);
+	drawTrees(r.entries || [], skipped);
 }
 
 // ------------------------------------------------------------ start
@@ -330,7 +345,7 @@ function start(){
 		if(draft && draft.round && draft.round.entries && draft.round.entries.length){
 			editId = draft.editId || '';
 			if(editId){ var ed = document.getElementById('editing'); ed.textContent = 'Changing a saved round - Save & Send replaces it.'; ed.classList.remove('hide'); }
-			load(draft.round);
+			load(draft.round, draft.skipped);
 			msg(''); document.getElementById('sendMsg').className = 'card warn';
 			document.getElementById('sendMsg').textContent = 'Your unsent entries from before are back. "Clear every tree" starts again.';
 		}else{
@@ -354,20 +369,20 @@ document.getElementById('time').onchange = changed;
 document.getElementById('note').oninput = changed;
 document.getElementById('fillEmpty').onclick = function(){
 	var v = parseFloat(document.getElementById('allL').value); if(!(v > 0)){ alert('Litres first.'); return; }
-	document.querySelectorAll('#trees .tree .l').forEach(function(l){ if(l.value.trim() === '') l.value = v; }); changed();
+	document.querySelectorAll('#trees .tree:not(.skipped) .l').forEach(function(l){ if(l.value.trim() === '') l.value = v; }); changed();
 };
 document.getElementById('fillClaude').onclick = function(){
-	var n = 0; document.querySelectorAll('#trees .tree').forEach(function(c){ if(c.dataset.recl){ c.querySelector('.l').value = c.dataset.recl; n++; } });
+	var n = 0; document.querySelectorAll('#trees .tree:not(.skipped)').forEach(function(c){ if(c.dataset.recl){ c.querySelector('.l').value = c.dataset.recl; n++; } });
 	if(!n) alert('Claude has no litres for any tree in this area yet.'); changed();
 };
 document.getElementById('allAnother').onclick = function(){ addRow(document.getElementById('allRows')); };
 document.getElementById('feedAll').onclick = function(){
 	var r = readRows(document.getElementById('allRows')); if(r.bad || !r.inputs.length){ alert(r.bad || 'Choose the fertilizer and amount first.'); return; }
-	document.querySelectorAll('#trees .tree').forEach(function(c){ setFeed(c, true, r.inputs); }); changed();
+	document.querySelectorAll('#trees .tree:not(.skipped)').forEach(function(c){ setFeed(c, true, r.inputs); }); changed();
 };
 document.getElementById('feedClaude').onclick = function(){
 	var r = readRows(document.getElementById('allRows')); if(r.bad || !r.inputs.length){ alert(r.bad || 'Choose the fertilizer and amount first.'); return; }
-	var n = 0; document.querySelectorAll('#trees .tree').forEach(function(c){ if(c.dataset.recf){ setFeed(c, true, r.inputs); n++; } });
+	var n = 0; document.querySelectorAll('#trees .tree:not(.skipped)').forEach(function(c){ if(c.dataset.recf){ setFeed(c, true, r.inputs); n++; } });
 	if(!n) alert('Claude has not picked any tree in this area for feeding yet.'); changed();
 };
 document.getElementById('clearAll').onclick = function(){
