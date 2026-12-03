@@ -82,6 +82,45 @@ public class FieldPacketSender {
 		return out.toByteArray();
 	}
 
+	// A care round (CareRounds, 2026-12-04) as a CareRound field packet: manifest.json + data.json, no photos
+	// (framework CareRoundPacketProcessor).
+	public static byte[] buildCareRoundPacket(JSONObject round, String packetId) throws IOException {
+		byte[] data = CareRounds.packetData(round).toString(2).getBytes(StandardCharsets.UTF_8);
+		JSONObject manifest = new JSONObject();
+		manifest.put("Packet Type", "CareRound");
+		manifest.put("Packet Version", 1);
+		manifest.put("Packet Id", packetId);
+		manifest.put("Sender", "Paula");
+		manifest.put("Created", round.optString("createdUtc"));
+		manifest.put("Files", new JSONObject().put("data.json", sha256(data)));
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (ZipOutputStream zip = new ZipOutputStream(out)) {
+			zip.putNextEntry(new ZipEntry("manifest.json"));
+			zip.write(manifest.toString(2).getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+			zip.putNextEntry(new ZipEntry("data.json"));
+			zip.write(data);
+			zip.closeEntry();
+		}
+		return out.toByteArray();
+	}
+
+	// What the receiver says about a packet now: GET <receiver>/<packet id> -> {"State": "Inbox" | "Ingested" |
+	// "Rejected" | "Unknown", "Reason"?}. No code needed: it tells only the state.
+	public static JSONObject state(String receiverUrl, String packetId) throws IOException {
+		HttpURLConnection c = (HttpURLConnection) new URL(receiverUrl.replaceAll("/+$", "") + "/" + packetId).openConnection();
+		c.setConnectTimeout(8000);
+		c.setReadTimeout(8000);
+		int status = c.getResponseCode();
+		InputStream in = status < 400 ? c.getInputStream() : c.getErrorStream();
+		String body = in == null ? "" : new String(readAll(in), StandardCharsets.UTF_8);
+		try {
+			return new JSONObject(body);
+		} catch (Exception e) {
+			throw new IOException("not a Field Packet Receiver answer (HTTP " + status + "): " + body);
+		}
+	}
+
 	// POSTs the packet; returns {"httpStatus", "Status", "Reason"?, ...} from the receiver.
 	public static JSONObject post(String receiverUrl, byte[] packet, String totpCode) throws IOException {
 		HttpURLConnection c = (HttpURLConnection) new URL(receiverUrl).openConnection();
