@@ -742,6 +742,9 @@ $(function(){
 	$('#soil-receiver').on('change', function(){
 		try{ localStorage.setItem('pdSoilReceiver', $.trim($(this).val())); }catch(e){}
 	});
+	$('#soil-copy-reading-btn').on('click', function(){
+		if(lastSoilReadingText) copyTextToClipboard(lastSoilReadingText, $(this));
+	});
 	$('#soil-copy-btn').on('click', function(){
 		copyTextToClipboard($('#soil-output').text(), $(this));
 	});
@@ -1823,6 +1826,9 @@ var soilVisit = {readings: [], photos: [], savedId: null};
 var SOIL_TILES = ['moist', 'temp', 'ph', 'ec', 'n', 'p', 'k', 'salt'];
 var SOIL_DECIMALS = {moist: 1, temp: 1, ph: 1, ec: 0, n: 0, p: 0, k: 0, salt: 0};
 var SOIL_UNITS = {moist: '%', temp: ' °C'};
+// "Copy Reading" (2026-12-05): the last good reading as plain text, one value per line
+var SOIL_LABELS = {moist: 'Moisture', temp: 'Soil temp', ph: 'pH', ec: 'EC uS/cm', n: 'N mg/kg', p: 'P mg/kg', k: 'K mg/kg', salt: 'Salt'};
+var lastSoilReadingText = '';
 
 function resetSoilVisit(){
 	soilVisit = {readings: [], photos: [], savedId: null};
@@ -1868,6 +1874,9 @@ function showSoilReading(r, time){
 		SOIL_TILES.forEach(function(k){
 			$('#soil-' + k).removeClass('pd-clipsal-bad').text(Number(r[k]).toFixed(SOIL_DECIMALS[k]) + (SOIL_UNITS[k] || ''));
 		});
+		lastSoilReadingText = 'Soil reading ' + new Date().toLocaleString('en-AU') + ' (probe ' + r.addr + ')\n'
+			+ SOIL_TILES.map(function(k){ return SOIL_LABELS[k] + ': ' + Number(r[k]).toFixed(SOIL_DECIMALS[k]) + (SOIL_UNITS[k] || ''); }).join('\n');
+		$('#soil-copy-reading-btn').prop('disabled', false);
 		rememberSoilAddress(r.addr);
 		if(soilVisit.savedId) resetSoilVisit();  // the last visit is saved - this reading starts a new one
 		var kept = {time: new Date().toISOString(), address: r.addr, raw: r.raw};
@@ -1877,6 +1886,8 @@ function showSoilReading(r, time){
 		return;
 	}
 	$('.pd-soil-tiles .pd-clipsal-tile-value').addClass('pd-clipsal-bad').text('no data');
+	lastSoilReadingText = '';
+	$('#soil-copy-reading-btn').prop('disabled', true);
 	var why = {
 		noReply: r.echoes == 0
 			? 'Nothing came back, not even Paula\'s own request. Check the pin 18 to J2 TX and SCL to J2 DE wires, the J5 V50/GND power, that R2 is bridged (RX under 0.5 V), and that both Paula jumpers are on DIGITAL.'

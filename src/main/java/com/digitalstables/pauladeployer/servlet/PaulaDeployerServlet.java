@@ -33,6 +33,14 @@ public class PaulaDeployerServlet extends HttpServlet{
 	}
 
 	private void process(HttpServletRequest req, HttpServletResponse res){
+		// Tomcat defaults to ISO-8859-1 both ways, so "m²" reached the phone as one 0xB2 byte and
+		// showed garbled. Must be set before the first getParameter / getWriter.
+		try{
+			req.setCharacterEncoding("UTF-8");
+		}catch(java.io.UnsupportedEncodingException e){
+			logger.warn(Utils.getStringException(e));
+		}
+		res.setContentType("application/json; charset=utf-8");
 		String formName = req.getParameter("formName");
 		String className = "com.digitalstables.pauladeployer.forms." + formName + "ProcessingHandler";
 		logger.debug("Dispatching formName=" + formName);
